@@ -1,0 +1,321 @@
+/* Numbrik — оформление поля и контролов. */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #eef1f6;
+  --ink: #1c2430;
+  --muted: #64748b;
+
+  --frame: #2f3b4c;
+  --line: #c7d0dc;
+
+  --cell-bg: #ffffff;
+  --cell-hover: #e8f0fe;
+  --cell-focus: #dbeafe;
+  --user-ink: #1d4ed8;
+
+  --given-bg: #edf0f5;
+  --given-ink: #111827;
+
+  --hint-bg: #e2f7ec;
+  --hint-ink: #047857;
+
+  --error-bg: #fde8e8;
+  --error-ink: #b91c1c;
+
+  --win-bg: #e7f8ee;
+  --win-glow: rgb(16 185 129 / 0.55);
+
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --btn-bg: #ffffff;
+
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f172a;
+    --ink: #e2e8f0;
+    --muted: #94a3b8;
+
+    --frame: #475569;
+    --line: #334155;
+
+    --cell-bg: #1e293b;
+    --cell-hover: #27364d;
+    --cell-focus: #2b3d59;
+    --user-ink: #93c5fd;
+
+    --given-bg: #2b3a52;
+    --given-ink: #f1f5f9;
+
+    --hint-bg: #123527;
+    --hint-ink: #6ee7b7;
+
+    --error-bg: #3f1d1d;
+    --error-ink: #fca5a5;
+
+    --win-bg: #14352a;
+    --win-glow: rgb(16 185 129 / 0.45);
+
+    --accent: #60a5fa;
+    --accent-hover: #93c5fd;
+    --btn-bg: #1e293b;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  touch-action: manipulation;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+#app {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  box-sizing: border-box;
+}
+
+.game {
+  width: min(520px, 92vmin, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ---------- шапка ---------- */
+
+.game__title {
+  margin: 0;
+  font-size: clamp(26px, 5vmin, 34px);
+  letter-spacing: 0.02em;
+}
+
+.game__rules {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* ---------- поле ---------- */
+
+.board {
+  --n: 9;
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  gap: 1px;
+  background: var(--line);
+  border: 3px solid var(--frame);
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 1;
+  box-shadow: 0 6px 24px rgb(15 23 42 / 0.08);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cell {
+  width: 100%;
+  aspect-ratio: 1;
+  min-width: 0;
+  border: none;
+  padding: 0;
+  background: var(--cell-bg);
+  color: var(--user-ink);
+  font-family: inherit;
+  font-size: clamp(13px, 3.6vmin, 22px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  caret-color: var(--accent);
+  appearance: none;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+/* наведение и фокус — только на редактируемых клетках */
+.cell:hover:not([readonly]) {
+  background: var(--cell-hover);
+}
+
+.cell:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  position: relative;
+  z-index: 1;
+  background: var(--cell-focus);
+}
+
+.cell[readonly] {
+  cursor: default;
+}
+
+/* начальные подсказки из JSON */
+.cell--given {
+  background: var(--given-bg);
+  color: var(--given-ink);
+  font-weight: 800;
+}
+
+/* клетки, открытые кнопкой «Подсказка» */
+.cell--hint {
+  background: var(--hint-bg);
+  color: var(--hint-ink);
+  font-weight: 700;
+}
+
+/* ошибки после проверки */
+.cell--error {
+  background: var(--error-bg);
+  color: var(--error-ink);
+  animation: cell-shake 0.25s ease;
+}
+
+.board--won .cell {
+  background: var(--win-bg);
+}
+
+.board--won .cell--given {
+  background: var(--given-bg);
+}
+
+.board--won {
+  animation: win-glow 0.9s ease;
+}
+
+@keyframes cell-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-2px);
+  }
+  75% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes win-glow {
+  0% {
+    box-shadow: 0 0 0 0 var(--win-glow);
+  }
+  100% {
+    box-shadow: 0 0 0 20px transparent;
+  }
+}
+
+/* ---------- кнопки и статус ---------- */
+
+.controls {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--btn-bg);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease,
+    transform 0.05s ease;
+}
+
+.btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--cell-hover);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn--primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
+}
+
+.counter {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.status--error {
+  color: var(--error-ink);
+}
+
+.status--success {
+  color: var(--hint-ink);
+}
+
+/* ---------- узкие экраны ---------- */
+
+@media (max-width: 420px) {
+  .controls {
+    gap: 6px;
+  }
+
+  .btn {
+    flex: 1 1 auto;
+    padding: 10px 8px;
+    font-size: 13px;
+  }
+}
+
+/* уважать prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
