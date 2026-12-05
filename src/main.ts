@@ -1,96 +1,64 @@
 import './styles.css';
-import { SIZE, dailySeed, generatePuzzle, pickCombo } from './generator.ts';
-import type { GeneratedPuzzle } from './generator.ts';
+import { generatePuzzle, pickCombo } from './generator.ts';
 import GeneratorWorker from './generator.worker.ts?worker';
-import type { WorkerRequest, WorkerResponse } from './generator.worker.ts';
+import {
+  emptyStore,
+  isArrayOf,
+  isBoolean,
+  isCellValue,
+  isDailyStore,
+  isDifficulty,
+  isGrid,
+  isHintIndex,
+  isInputElement,
+  isNumber,
+  isObject,
+  isString,
+  qs,
+  recentSeeds,
+  requireApp,
+  seedToDate,
+} from './utils.ts';
+import { DAYS_IN_LIST, SIZE, STORAGE_KEY, TOTAL } from './consts.ts';
 
-/* ---------- данные ---------- */
-
-interface GameProgress {
-  cells: number[];
-  hinted: number[];
-  hints: number;
-  won: boolean;
-}
-
-/** День в хранилище: закэшированное поле (мгновенное повторное открытие) + прогресс. */
-interface DayRecord {
-  puzzle: GeneratedPuzzle;
-  progress: GameProgress | null;
-}
-
-interface DailyStore {
-  /** Версия схемы/алгоритма: при несовпадении кэш сбрасывается. */
-  version: number;
-  days: Record<string, DayRecord>;
-}
-
-const STORAGE_KEY = 'numbrik:daily:v2';
-const STORE_VERSION = 1;
-const OLD_STORAGE_KEYS = [
-  'numbrik:progress:v1',
-  'numbrik:progress:v2',
-  'numbrik:game:v3',
-  'numbrik:daily:v1',
-];
-const TOTAL = SIZE * SIZE;
-const DAYS_IN_LIST = 14;
-
-function requireApp(): HTMLElement {
-  const el = document.getElementById('app');
-  if (!el) throw new Error('В index.html нет элемента #app');
-  return el;
-}
+import type {
+  DailyStore,
+  DayMeta,
+  DayStatus,
+  DayUi,
+  GeneratedPuzzle,
+  GameProgress,
+  StatusKind,
+  StoredDay,
+  WorkerRequest,
+  WorkerResponse,
+} from './types.ts';
 
 const app: HTMLElement = requireApp();
 
-let store: DailyStore = { version: STORE_VERSION, days: {} };
+let store: DailyStore = { days: {} };
 let currentSeed = 0;
 let current: GeneratedPuzzle | null = null;
 let initial: number[] = [];
 let solution: number[] = [];
 let busy = false;
 
-// Текущее состояние партии.
+// Текущее состояние.
 let cells: number[] = [];
 let hinted = new Set<number>();
 let hints = 0;
 let won = false;
 
 // DOM.
-interface DayUi {
-  btn: HTMLButtonElement;
-  sub: HTMLElement;
-  status: HTMLElement;
-}
-
 const inputs: HTMLInputElement[] = [];
 const dayButtons = new Map<number, DayUi>();
 const controlBtns: HTMLButtonElement[] = [];
 let boardEl: HTMLElement;
 let metaEl: HTMLElement;
-let counterEl: HTMLElement;
 let statusEl: HTMLElement;
 let daysEl: HTMLElement;
 
 /* ---------- даты ---------- */
-
-/** Seed'ы последних count дней: сегодня первым, затем назад по дате. */
-function recentSeeds(count: number): number[] {
-  const now = new Date();
-  const seeds: number[] = [];
-  for (let i = 0; i < count; i++) {
-    seeds.push(dailySeed(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)));
-  }
-  return seeds;
-}
-
-function seedToDate(seed: number): Date {
-  const y = Math.floor(seed / 10000);
-  const m = Math.floor(seed / 100) % 100;
-  const d = seed % 100;
-  return new Date(y, m - 1, d);
-}
 
 const dayFmt = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' });
 const weekdayFmt = new Intl.DateTimeFormat('ru', { weekday: 'short' });
@@ -98,90 +66,72 @@ const fullFmt = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', y
 
 /* ---------- localStorage ---------- */
 
-function emptyStore(): DailyStore {
-  return { version: STORE_VERSION, days: {} };
-}
-
 function loadStore(): DailyStore {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) return emptyStore();
+
   try {
-    for (const key of OLD_STORAGE_KEYS) localStorage.removeItem(key);
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return emptyStore();
     const data: unknown = JSON.parse(raw);
-    if (typeof data !== 'object' || data === null) return emptyStore();
-    const s = data as Partial<DailyStore>;
-    // Другая версия схемы/алгоритма — кэш недействителен.
-    if (s.version !== STORE_VERSION || typeof s.days !== 'object' || s.days === null) {
-      return emptyStore();
-    }
-    return { version: STORE_VERSION, days: s.days as Record<string, DayRecord> };
+    return isDailyStore(data) ? data : emptyStore();
   } catch {
     return emptyStore();
   }
 }
 
 function saveStore(): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // приватный режим / переполнение — играем без сохранения
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+}
+
+function getPuzzle(v: unknown): GeneratedPuzzle | null {
+  if (!isObject(v)) return null;
+  const p = v as Record<string, unknown>;
+
+  if (
+    !isNumber(p.seed) ||
+    !isNumber(p.open) ||
+    !isDifficulty(p.difficulty) ||
+    !isGrid(p.initial) ||
+    !isGrid(p.solution)
+  ) {
+    return null;
   }
-}
 
-function isGrid(v: unknown): v is number[][] {
-  return (
-    Array.isArray(v) &&
-    v.length === SIZE &&
-    v.every(
-      (row) =>
-        Array.isArray(row) &&
-        row.length === SIZE &&
-        row.every((x) => typeof x === 'number' && Number.isFinite(x)),
-    )
-  );
-}
-
-function sanitizePuzzle(raw: unknown): GeneratedPuzzle | null {
-  if (typeof raw !== 'object' || raw === null) return null;
-  const p = raw as Partial<GeneratedPuzzle>;
-  if (typeof p.seed !== 'number' || typeof p.open !== 'number' || p.size !== SIZE) return null;
-  if (p.difficulty !== 'easy' && p.difficulty !== 'medium' && p.difficulty !== 'hard') return null;
-  if (!isGrid(p.initial) || !isGrid(p.solution)) return null;
   return {
     seed: p.seed,
     difficulty: p.difficulty,
-    title: typeof p.title === 'string' ? p.title : '',
-    maskIndex: typeof p.maskIndex === 'number' ? p.maskIndex : 0,
+    title: isString(p.title) ? p.title : '',
+    maskIndex: isNumber(p.maskIndex) ? p.maskIndex : 0,
     size: SIZE,
     open: p.open,
-    attempts: typeof p.attempts === 'number' ? p.attempts : 0,
+    attempts: isNumber(p.attempts) ? p.attempts : 0,
     initial: p.initial,
     solution: p.solution,
   };
 }
 
-function sanitizeProgress(raw: unknown): GameProgress | null {
-  if (typeof raw !== 'object' || raw === null) return null;
-  const p = raw as Partial<GameProgress>;
-  if (!Array.isArray(p.cells) || p.cells.length !== TOTAL) return null;
+function getProgress(v: unknown): GameProgress | null {
+  if (!isObject(v)) return null;
+  const p = v as Record<string, unknown>;
+
+  if (!isArrayOf(p.cells, isNumber)) return null;
+
   return {
-    cells: p.cells.map((v) => (typeof v === 'number' && v >= 0 && v <= TOTAL ? v : 0)),
-    hinted: Array.isArray(p.hinted)
-      ? p.hinted.filter((v): v is number => typeof v === 'number' && v >= 0 && v < TOTAL)
-      : [],
-    hints: typeof p.hints === 'number' ? p.hints : 0,
-    won: p.won === true,
+    cells: p.cells.map((cell) => (isCellValue(cell) ? cell : 0)),
+    hinted: isArrayOf(p.hinted, isNumber) ? p.hinted.filter(isHintIndex) : [],
+    hints: isNumber(p.hints) ? p.hints : 0,
+    won: isBoolean(p.won) ? p.won : false,
   };
 }
 
-function getRecord(seed: number): { puzzle: GeneratedPuzzle | null; progress: GameProgress | null } {
-  const rec = store.days[String(seed)] as Partial<DayRecord> | undefined;
+function getRecord(seed: number): StoredDay {
+  const rec = store.days[String(seed)];
   if (!rec) return { puzzle: null, progress: null };
-  return { puzzle: sanitizePuzzle(rec.puzzle), progress: sanitizeProgress(rec.progress) };
+  return { puzzle: getPuzzle(rec.puzzle), progress: getProgress(rec.progress) };
 }
 
 function saveCurrentProgress(): void {
   if (!current || currentSeed === 0) return;
+
   store.days[String(currentSeed)] = {
     puzzle: current,
     progress: { cells: [...cells], hinted: [...hinted], hints, won },
@@ -206,6 +156,7 @@ function generateAsync(seed: number): Promise<GeneratedPuzzle> {
     const onMessage = (e: MessageEvent<WorkerResponse>) => {
       if (e.data.seed !== seed) return;
       cleanup();
+      console.log('SEED', e.data.seed);
       if (e.data.ok) resolve(e.data.puzzle);
       else reject(new Error(e.data.error));
     };
@@ -230,6 +181,7 @@ function generateAsync(seed: number): Promise<GeneratedPuzzle> {
 function renderCell(i: number): void {
   const input = inputs[i];
   if (!input) return;
+
   const v = cells[i] ?? 0;
   input.value = v === 0 ? '' : String(v);
   input.classList.remove('cell--error');
@@ -240,10 +192,9 @@ function renderCell(i: number): void {
   input.readOnly = given || isHint || won;
 }
 
-function renderAll(): void {
+function renderAllCells(): void {
   for (let i = 0; i < TOTAL; i++) renderCell(i);
   boardEl.classList.toggle('board--won', won);
-  updateCounter();
 }
 
 function buildBoard(): void {
@@ -266,19 +217,15 @@ function buildBoard(): void {
   }
 }
 
-function updateMeta(): void {
+function updateMetaInfo(): void {
   if (!current) return;
+
   metaEl.textContent =
     `${fullFmt.format(seedToDate(currentSeed))} · уровень «${current.title}» · ` +
     `открыто ${current.open} из ${TOTAL}`;
 }
 
-function updateCounter(): void {
-  const filled = cells.filter((v) => v !== 0).length;
-  counterEl.textContent = `Заполнено: ${filled} / ${TOTAL} · Подсказок: ${hints}`;
-}
-
-function setStatus(message: string, kind: 'info' | 'error' | 'success'): void {
+function setStatus(message: string, kind: StatusKind): void {
   statusEl.textContent = message;
   statusEl.className = `status status--${kind}`;
 }
@@ -286,7 +233,7 @@ function setStatus(message: string, kind: 'info' | 'error' | 'success'): void {
 function focusCell(i: number): void {
   if (i >= 0 && i < TOTAL) inputs[i]?.focus();
 }
-
+// TODO - ?
 function setBusy(on: boolean): void {
   busy = on;
   for (const { btn } of dayButtons.values()) btn.disabled = on;
@@ -318,13 +265,13 @@ function buildSidebar(seeds: number[]): void {
     subEl.className = 'day__sub';
     text.append(labelEl, subEl);
 
-    const statusEl = document.createElement('span');
-    statusEl.className = 'day__status';
+    const badgeEl = document.createElement('span');
+    badgeEl.className = 'day__status';
 
-    btn.append(text, statusEl);
+    btn.append(text, badgeEl);
     btn.addEventListener('click', () => void openDay(seed));
     daysEl.appendChild(btn);
-    dayButtons.set(seed, { btn, sub: subEl, status: statusEl });
+    dayButtons.set(seed, { btn, sub: subEl, status: badgeEl });
   }
   refreshSidebar();
 }
@@ -333,17 +280,18 @@ function buildSidebar(seeds: number[]): void {
  * Лёгкое чтение записи дня без тяжёлой валидации кэша — вызывается часто
  * (в том числе на каждый ввод), поэтому никаких sanitize/querySelector.
  */
-function dayMeta(seed: number): { title: string; open: number; status: 'won' | 'started' | 'new' } {
-  const rec = store.days[String(seed)] as Partial<DayRecord> | undefined;
+// TODO - ?
+function dayMeta(seed: number): DayMeta {
+  const rec = store.days[String(seed)];
   const puzzle = rec?.puzzle;
   const info =
-    puzzle && typeof puzzle.title === 'string' && typeof puzzle.open === 'number'
+    puzzle && isString(puzzle.title) && isNumber(puzzle.open)
       ? { title: puzzle.title, open: puzzle.open }
       : pickCombo(seed); // точных данных нет — дешёвый прогноз по seed
   const progress = rec?.progress;
-  const status: 'won' | 'started' | 'new' =
-    progress && Array.isArray(progress.cells)
-      ? progress.won === true
+  const status: DayStatus =
+    progress && isArrayOf(progress.cells, isNumber)
+      ? isBoolean(progress.won) && progress.won
         ? 'won'
         : 'started'
       : 'new';
@@ -392,8 +340,8 @@ function applyDay(puzzle: GeneratedPuzzle, progress: GameProgress | null): void 
   }
 
   buildBoard();
-  renderAll();
-  updateMeta();
+  renderAllCells();
+  updateMetaInfo();
   refreshSidebar();
 
   const dateStr = fullFmt.format(seedToDate(puzzle.seed));
@@ -447,7 +395,7 @@ function doReset(): void {
   hinted = new Set();
   hints = 0;
   won = false;
-  renderAll();
+  renderAllCells();
   saveCurrentProgress();
   refreshSidebar();
   setStatus('Поле сброшено к начальному состоянию.', 'info');
@@ -472,7 +420,6 @@ function doHint(): void {
   hinted.add(idx);
   hints += 1;
   renderCell(idx);
-  updateCounter();
   saveCurrentProgress();
   refreshSidebar();
   const row = Math.floor(idx / SIZE) + 1;
@@ -506,7 +453,7 @@ function doCheck(): void {
   }
   if (wrong === 0 && empty === 0) {
     won = true;
-    renderAll();
+    renderAllCells();
     saveCurrentProgress();
     refreshSidebar();
     setStatus(`Верно! Игра дня решена 🎉 Уровень «${current.title}»`, 'success');
@@ -522,12 +469,6 @@ function doCheck(): void {
 }
 
 /* ---------- DOM и события ---------- */
-
-function qs<T extends HTMLElement>(selector: string): T {
-  const el = app.querySelector<T>(selector);
-  if (!el) throw new Error(`нет элемента ${selector}`);
-  return el;
-}
 
 function buildShell(): void {
   app.innerHTML = `
@@ -552,48 +493,51 @@ function buildShell(): void {
           <button type="button" class="btn" id="btn-hint">Подсказка</button>
           <button type="button" class="btn btn--primary" id="btn-check">Проверить</button>
         </div>
-        <p class="counter" id="counter"></p>
         <p class="status" id="status" role="status" aria-live="polite"></p>
       </main>
     </div>`;
 
-  boardEl = qs<HTMLElement>('#board');
-  metaEl = qs<HTMLElement>('#meta');
-  counterEl = qs<HTMLElement>('#counter');
-  statusEl = qs<HTMLElement>('#status');
-  daysEl = qs<HTMLElement>('#days');
+  boardEl = qs<HTMLElement>('#board', app);
+  metaEl = qs<HTMLElement>('#meta', app);
+  statusEl = qs<HTMLElement>('#status', app);
+  daysEl = qs<HTMLElement>('#days', app);
 
   controlBtns.length = 0;
-  const resetBtn = qs<HTMLButtonElement>('#btn-reset');
-  const hintBtn = qs<HTMLButtonElement>('#btn-hint');
-  const checkBtn = qs<HTMLButtonElement>('#btn-check');
+  const resetBtn = qs<HTMLButtonElement>('#btn-reset', app);
+  const hintBtn = qs<HTMLButtonElement>('#btn-hint', app);
+  const checkBtn = qs<HTMLButtonElement>('#btn-check', app);
   controlBtns.push(resetBtn, hintBtn, checkBtn);
   resetBtn.addEventListener('click', doReset);
   hintBtn.addEventListener('click', doHint);
   checkBtn.addEventListener('click', doCheck);
 
+  // TODO
   boardEl.addEventListener('input', (e) => {
-    const input = e.target as HTMLInputElement;
-    if (!input.classList?.contains('cell') || input.readOnly || busy) return;
+    const input = e.target;
+    if (!isInputElement(input) || !input.classList.contains('cell') || input.readOnly || busy) return;
+
     const idx = Number(input.dataset.index);
     const digits = input.value.replace(/\D/g, '').slice(0, 2);
+
     if (input.value !== digits) input.value = digits;
-    cells[idx] = digits === '' ? 0 : Number(digits);
     input.classList.remove('cell--error');
-    updateCounter();
+
+    // TODO запись в cells и saveCurrentProgress нужно делать после потери фокуса (или по debounce)
+    cells[idx] = digits === '' ? 0 : Number(digits);
     saveCurrentProgress();
+    // TODO зачем обновлять sidebar после каждого ввода (проверить)
     refreshSidebar();
   });
 
   boardEl.addEventListener('focusin', (e) => {
-    const input = e.target as HTMLInputElement;
+    const input = e.target;
     // Клик по клетке выделяет число целиком: следующий ввод заменяет его.
-    if (input.classList?.contains('cell') && !input.readOnly) input.select();
+    if (isInputElement(input) && input.classList.contains('cell') && !input.readOnly) input.select();
   });
 
   boardEl.addEventListener('keydown', (e) => {
-    const input = e.target as HTMLInputElement;
-    if (!input.classList?.contains('cell')) return;
+    const input = e.target;
+    if (!isInputElement(input) || !input.classList.contains('cell')) return;
     const idx = Number(input.dataset.index);
     const col = idx % SIZE;
     let next = -1;

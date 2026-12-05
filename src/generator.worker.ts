@@ -1,13 +1,5 @@
 import { generatePuzzle } from './generator.ts';
-import type { GeneratedPuzzle } from './generator.ts';
-
-export interface WorkerRequest {
-  seed: number;
-}
-
-export type WorkerResponse =
-  | { seed: number; ok: true; puzzle: GeneratedPuzzle }
-  | { seed: number; ok: false; error: string };
+import type { WorkerRequest, WorkerResponse } from './types.ts';
 
 const ctx = self as unknown as {
   onmessage: ((e: MessageEvent<WorkerRequest>) => void) | null;

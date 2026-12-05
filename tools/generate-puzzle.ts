@@ -2,8 +2,9 @@
 // Запуск:
 //   npm run puzzle -- --seed 123      # одна головоломка из seed
 //   npm run puzzle -- --daily 20261205  # игра дня за конкретную дату
-import { DIFFICULTIES, dailySeed, generatePuzzle, tryGenerateCombo } from '../src/generator.ts';
-import type { GeneratedPuzzle } from '../src/generator.ts';
+import { DIFFICULTIES } from '../src/consts.ts';
+import { dailySeed, generatePuzzle, tryGenerateCombo } from '../src/generator.ts';
+import type { GeneratedPuzzle } from '../src/types.ts';
 
 function argOf(name: string, def: number): number {
   const i = process.argv.indexOf(`--${name}`);
