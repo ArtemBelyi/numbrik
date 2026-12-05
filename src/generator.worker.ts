@@ -1,5 +1,3 @@
-// Воркер генерации: тяжёлый подбор поля выполняется вне основного потока,
-// чтобы интерфейс не блокировался даже в редком худшем случае.
 import { generatePuzzle } from './generator.ts';
 import type { GeneratedPuzzle } from './generator.ts';
 

@@ -1,11 +1,7 @@
-// CLI для отладки и проверки генератора (в бандл не попадает — игра
-// генерирует поле прямо в браузере, см. src/generator.ts).
-//
+// CLI для отладки и проверки генератора
 // Запуск:
 //   npm run puzzle -- --seed 123      # одна головоломка из seed
 //   npm run puzzle -- --daily 20261205  # игра дня за конкретную дату
-//   npm run puzzle -- --sweep         # все 9 масок × 3 seed — проверка генерируемости
-//   npm run puzzle -- --stress --days 60  # 60 игр дня подряд: время и попытки (защита от зависаний)
 import { DIFFICULTIES, dailySeed, generatePuzzle, tryGenerateCombo } from '../src/generator.ts';
 import type { GeneratedPuzzle } from '../src/generator.ts';
 
