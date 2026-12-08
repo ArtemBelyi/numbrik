@@ -78,8 +78,33 @@ function loadStore(): DailyStore {
   }
 }
 
+let storageWarned = false;
+
 function saveStore(): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Хранилище переполнено или недоступно (приватный режим и т.п.):
+    // игра продолжается в памяти, просто без сохранений.
+    if (!storageWarned) {
+      storageWarned = true;
+      setStatus('Не удалось сохранить прогресс — игра продолжится без сохранений.', 'error');
+    }
+  }
+}
+
+/** Чистим записи вне списка дней (старые и битые) — стор не растёт бесконечно. */
+function pruneStore(seeds: number[]): void {
+  const cutoff = seeds[seeds.length - 1] ?? 0;
+  let changed = false;
+  for (const key of Object.keys(store.days)) {
+    const seed = Number(key);
+    if (!Number.isInteger(seed) || seed < cutoff) {
+      delete store.days[key];
+      changed = true;
+    }
+  }
+  if (changed) saveStore();
 }
 
 function getPuzzle(v: unknown): GeneratedPuzzle | null {
@@ -113,7 +138,9 @@ function getProgress(v: unknown): GameProgress | null {
   if (!isObject(v)) return null;
   const p = v as Record<string, unknown>;
 
-  if (!isArrayOf(p.cells, isNumber)) return null;
+  // Без проверки длины короткий прогресс создал бы дырки в cells,
+  // которые JSON.stringify превратит в null — и при загрузке прогресс потеряется.
+  if (!isArrayOf(p.cells, isNumber) || p.cells.length !== TOTAL) return null;
 
   return {
     cells: p.cells.map((cell) => (isCellValue(cell) ? cell : 0)),
@@ -140,7 +167,10 @@ function saveCurrentProgress(): void {
 }
 
 function cachePuzzle(puzzle: GeneratedPuzzle): void {
-  store.days[String(puzzle.seed)] = { puzzle, progress: null };
+  const key = String(puzzle.seed);
+  const rec = store.days[key];
+  // Перегенерация бывает и при битой записи с живым прогрессом — не затираем его.
+  store.days[key] = { puzzle, progress: rec?.progress ?? null };
   saveStore();
 }
 
@@ -156,7 +186,6 @@ function generateAsync(seed: number): Promise<GeneratedPuzzle> {
     const onMessage = (e: MessageEvent<WorkerResponse>) => {
       if (e.data.seed !== seed) return;
       cleanup();
-      console.log('SEED', e.data.seed);
       if (e.data.ok) resolve(e.data.puzzle);
       else reject(new Error(e.data.error));
     };
@@ -572,6 +601,7 @@ function boot(): void {
   store = loadStore();
   buildShell();
   const seeds = recentSeeds(DAYS_IN_LIST);
+  pruneStore(seeds);
   buildSidebar(seeds);
   void openDay(seeds[0]!); // сегодняшняя игра
 }
