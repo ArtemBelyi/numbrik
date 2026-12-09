@@ -93,7 +93,6 @@ function saveStore(): void {
   }
 }
 
-/** Чистим записи вне списка дней (старые и битые) — стор не растёт бесконечно. */
 function pruneStore(seeds: number[]): void {
   const cutoff = seeds[seeds.length - 1] ?? 0;
   let changed = false;
@@ -138,8 +137,6 @@ function getProgress(v: unknown): GameProgress | null {
   if (!isObject(v)) return null;
   const p = v as Record<string, unknown>;
 
-  // Без проверки длины короткий прогресс создал бы дырки в cells,
-  // которые JSON.stringify превратит в null — и при загрузке прогресс потеряется.
   if (!isArrayOf(p.cells, isNumber) || p.cells.length !== TOTAL) return null;
 
   return {
@@ -169,7 +166,6 @@ function saveCurrentProgress(): void {
 function cachePuzzle(puzzle: GeneratedPuzzle): void {
   const key = String(puzzle.seed);
   const rec = store.days[key];
-  // Перегенерация бывает и при битой записи с живым прогрессом — не затираем его.
   store.days[key] = { puzzle, progress: rec?.progress ?? null };
   saveStore();
 }
@@ -191,7 +187,7 @@ function generateAsync(seed: number): Promise<GeneratedPuzzle> {
     };
     const onError = () => {
       cleanup();
-      worker = null; // следующий запрос создаст воркер заново
+      worker = null;
       reject(new Error('воркер генерации недоступен'));
     };
     const cleanup = () => {
@@ -603,7 +599,7 @@ function boot(): void {
   const seeds = recentSeeds(DAYS_IN_LIST);
   pruneStore(seeds);
   buildSidebar(seeds);
-  void openDay(seeds[0]!); // сегодняшняя игра
+  void openDay(seeds[0]!);
 }
 
 try {
