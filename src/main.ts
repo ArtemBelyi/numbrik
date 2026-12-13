@@ -1,62 +1,55 @@
 import './styles.css';
-import { generatePuzzle, pickCombo } from './generator.ts';
-import GeneratorWorker from './generator.worker.ts?worker';
-import {
-  emptyStore,
-  isArrayOf,
-  isBoolean,
-  isCellValue,
-  isDailyStore,
-  isDifficulty,
-  isGrid,
-  isHintIndex,
-  isInputElement,
-  isNumber,
-  isObject,
-  isString,
-  qs,
-  recentSeeds,
-  requireApp,
-  seedToDate,
-} from './utils.ts';
-import { DAYS_IN_LIST, SIZE, STORAGE_KEY, TOTAL } from './consts.ts';
+import playIcon from './assets/svg/play.svg';
+import pauseIcon from './assets/svg/pause.svg';
+import resetIcon from './assets/svg/refresh.svg';
+import hintIcon from './assets/svg/bulb.svg';
+import acceptIcon from './assets/svg/done.svg';
+import arrowUpIcon from './assets/svg/arrowUp.svg';
+import arrowDownIcon from './assets/svg/arrowDown.svg';
+import { requestPuzzle } from './generator-client.ts';
+import { formatGameTime, GameClock } from './game-clock.ts';
+import { createIconButton } from './icon-button.ts';
+import { createDayButton } from './day-button.ts';
+import { createDayStorage } from './day-storage.ts';
+import { recentSeeds, seedToDate } from './day-dates.ts';
+import { requireElement } from './dom.ts';
+import { cellPosition, checkBoard, formatCellValue, hasSavedProgress, isCellValue, progressStatus } from './game-rules.ts';
+import { DAYS_IN_LIST, SIZE, TOTAL } from './consts.ts';
+import type { DayMeta, GeneratedPuzzle, GameProgress, StatusKind } from './types.ts';
 
-import type {
-  DailyStore,
-  DayMeta,
-  DayStatus,
-  DayUi,
-  GeneratedPuzzle,
-  GameProgress,
-  StatusKind,
-  StoredDay,
-  WorkerRequest,
-  WorkerResponse,
-} from './types.ts';
+const app = requireElement('#app');
 
-const app: HTMLElement = requireApp();
-
-let store: DailyStore = { days: {} };
-let currentSeed = 0;
+let storage: ReturnType<typeof createDayStorage>;
 let current: GeneratedPuzzle | null = null;
 let initial: number[] = [];
 let solution: number[] = [];
 let busy = false;
+let todaySeed = 0;
 
 // Текущее состояние.
 let cells: number[] = [];
 let hinted = new Set<number>();
-let hints = 0;
-let won = false;
+let phase: 'ready' | 'playing' | 'paused' | 'won' = 'ready';
+const clock = new GameClock();
+let clockTick: number | undefined;
 
 // DOM.
 const inputs: HTMLInputElement[] = [];
-const dayButtons = new Map<number, DayUi>();
-const controlBtns: HTMLButtonElement[] = [];
+const dayButtons = new Map<number, ReturnType<typeof createDayButton>>();
 let boardEl: HTMLElement;
+let coverEl: HTMLElement;
+let clockEl: HTMLElement;
+let coverButton: ReturnType<typeof createIconButton>;
+let toggleButton: ReturnType<typeof createIconButton>;
+let resetButton: HTMLButtonElement;
+let hintButton: HTMLButtonElement;
+let acceptButton: HTMLButtonElement;
 let metaEl: HTMLElement;
 let statusEl: HTMLElement;
+let storageNoticeEl: HTMLElement;
 let daysEl: HTMLElement;
+let scrollBackButton: HTMLButtonElement;
+let scrollForwardButton: HTMLButtonElement;
 
 /* ---------- даты ---------- */
 
@@ -64,141 +57,36 @@ const dayFmt = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' })
 const weekdayFmt = new Intl.DateTimeFormat('ru', { weekday: 'short' });
 const fullFmt = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', year: 'numeric' });
 
-/* ---------- localStorage ---------- */
+/* ---------- сохранение партии ---------- */
 
-function loadStore(): DailyStore {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return emptyStore();
-
-  try {
-    const data: unknown = JSON.parse(raw);
-    return isDailyStore(data) ? data : emptyStore();
-  } catch {
-    return emptyStore();
-  }
-}
-
-let storageWarned = false;
-
-function saveStore(): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // Хранилище переполнено или недоступно (приватный режим и т.п.):
-    // игра продолжается в памяти, просто без сохранений.
-    if (!storageWarned) {
-      storageWarned = true;
-      setStatus('Не удалось сохранить прогресс — игра продолжится без сохранений.', 'error');
-    }
-  }
-}
-
-function pruneStore(seeds: number[]): void {
-  const cutoff = seeds[seeds.length - 1] ?? 0;
-  let changed = false;
-  for (const key of Object.keys(store.days)) {
-    const seed = Number(key);
-    if (!Number.isInteger(seed) || seed < cutoff) {
-      delete store.days[key];
-      changed = true;
-    }
-  }
-  if (changed) saveStore();
-}
-
-function getPuzzle(v: unknown): GeneratedPuzzle | null {
-  if (!isObject(v)) return null;
-  const p = v as Record<string, unknown>;
-
-  if (
-    !isNumber(p.seed) ||
-    !isNumber(p.open) ||
-    !isDifficulty(p.difficulty) ||
-    !isGrid(p.initial) ||
-    !isGrid(p.solution)
-  ) {
-    return null;
-  }
-
-  return {
-    seed: p.seed,
-    difficulty: p.difficulty,
-    title: isString(p.title) ? p.title : '',
-    maskIndex: isNumber(p.maskIndex) ? p.maskIndex : 0,
-    size: SIZE,
-    open: p.open,
-    attempts: isNumber(p.attempts) ? p.attempts : 0,
-    initial: p.initial,
-    solution: p.solution,
-  };
-}
-
-function getProgress(v: unknown): GameProgress | null {
-  if (!isObject(v)) return null;
-  const p = v as Record<string, unknown>;
-
-  if (!isArrayOf(p.cells, isNumber) || p.cells.length !== TOTAL) return null;
-
-  return {
-    cells: p.cells.map((cell) => (isCellValue(cell) ? cell : 0)),
-    hinted: isArrayOf(p.hinted, isNumber) ? p.hinted.filter(isHintIndex) : [],
-    hints: isNumber(p.hints) ? p.hints : 0,
-    won: isBoolean(p.won) ? p.won : false,
-  };
-}
-
-function getRecord(seed: number): StoredDay {
-  const rec = store.days[String(seed)];
-  if (!rec) return { puzzle: null, progress: null };
-  return { puzzle: getPuzzle(rec.puzzle), progress: getProgress(rec.progress) };
-}
+const SAVE_DELAY_MS = 250;
+let progressTimer: number | undefined;
 
 function saveCurrentProgress(): void {
-  if (!current || currentSeed === 0) return;
+  window.clearTimeout(progressTimer);
+  progressTimer = undefined;
+  if (!current) return;
 
-  store.days[String(currentSeed)] = {
-    puzzle: current,
-    progress: { cells: [...cells], hinted: [...hinted], hints, won },
+  const progress: GameProgress = {
+    cells: [...cells],
+    hinted: [...hinted],
+    won: phase === 'won',
+    elapsedMs: Math.floor(clock.elapsedMs),
   };
-  saveStore();
+  storage.save(current, hasSavedProgress(initial, progress) ? progress : null);
 }
 
-function cachePuzzle(puzzle: GeneratedPuzzle): void {
-  const key = String(puzzle.seed);
-  const rec = store.days[key];
-  store.days[key] = { puzzle, progress: rec?.progress ?? null };
-  saveStore();
-}
-
-/* ---------- генерация в воркере ---------- */
-
-let worker: Worker | null = null;
-
-function generateAsync(seed: number): Promise<GeneratedPuzzle> {
-  if (typeof Worker === 'undefined') return Promise.resolve(generatePuzzle(seed));
-  worker ??= new GeneratorWorker();
-  const w = worker;
-  return new Promise<GeneratedPuzzle>((resolve, reject) => {
-    const onMessage = (e: MessageEvent<WorkerResponse>) => {
-      if (e.data.seed !== seed) return;
-      cleanup();
-      if (e.data.ok) resolve(e.data.puzzle);
-      else reject(new Error(e.data.error));
-    };
-    const onError = () => {
-      cleanup();
-      worker = null;
-      reject(new Error('воркер генерации недоступен'));
-    };
-    const cleanup = () => {
-      w.removeEventListener('message', onMessage);
-      w.removeEventListener('error', onError);
-    };
-    w.addEventListener('message', onMessage);
-    w.addEventListener('error', onError);
-    const request: WorkerRequest = { seed };
-    w.postMessage(request);
-  });
+function progressChanged(immediate = false): void {
+  if (!current) return;
+  if (immediate) {
+    saveCurrentProgress();
+  } else {
+    window.clearTimeout(progressTimer);
+    progressTimer = window.setTimeout(saveCurrentProgress, SAVE_DELAY_MS);
+  }
+  const button = dayButtons.get(current.seed);
+  const status = progressStatus(initial, cells, phase === 'won');
+  if (button && button.status !== status) button.render({ info: current, status }, true);
 }
 
 /* ---------- отрисовка ---------- */
@@ -207,24 +95,22 @@ function renderCell(i: number): void {
   const input = inputs[i];
   if (!input) return;
 
-  const v = cells[i] ?? 0;
-  input.value = v === 0 ? '' : String(v);
+  input.value = formatCellValue(cells[i] ?? 0);
   input.classList.remove('cell--error');
   const given = (initial[i] ?? 0) !== 0;
   const isHint = hinted.has(i);
   input.classList.toggle('cell--given', given);
   input.classList.toggle('cell--hint', isHint);
-  input.readOnly = given || isHint || won;
+  input.readOnly = given || isHint || phase === 'won';
 }
 
 function renderAllCells(): void {
   for (let i = 0; i < TOTAL; i++) renderCell(i);
-  boardEl.classList.toggle('board--won', won);
+  boardEl.classList.toggle('board--won', phase === 'won');
 }
 
 function buildBoard(): void {
-  boardEl.innerHTML = '';
-  boardEl.style.setProperty('--n', String(SIZE));
+  boardEl.replaceChildren();
   inputs.length = 0;
   for (let i = 0; i < TOTAL; i++) {
     const input = document.createElement('input');
@@ -234,143 +120,156 @@ function buildBoard(): void {
     input.autocomplete = 'off';
     input.maxLength = 2;
     input.dataset.index = String(i);
-    const row = Math.floor(i / SIZE) + 1;
-    const col = (i % SIZE) + 1;
+    const { row, col } = cellPosition(i);
     input.setAttribute('aria-label', `Ряд ${row}, колонка ${col}`);
     boardEl.appendChild(input);
     inputs.push(input);
   }
 }
 
-function updateMetaInfo(): void {
-  if (!current) return;
-
-  metaEl.textContent =
-    `${fullFmt.format(seedToDate(currentSeed))} · уровень «${current.title}» · ` +
-    `открыто ${current.open} из ${TOTAL}`;
-}
-
 function setStatus(message: string, kind: StatusKind): void {
   statusEl.textContent = message;
-  statusEl.className = `status status--${kind}`;
+  statusEl.className = kind === 'info' ? 'status' : `status status--${kind}`;
 }
 
 function focusCell(i: number): void {
-  if (i >= 0 && i < TOTAL) inputs[i]?.focus();
+  inputs[i]?.focus();
 }
-// TODO - ?
+
 function setBusy(on: boolean): void {
   busy = on;
-  for (const { btn } of dayButtons.values()) btn.disabled = on;
-  for (const btn of controlBtns) btn.disabled = on;
+  boardEl.setAttribute('aria-busy', String(on));
+  for (const { element } of dayButtons.values()) element.disabled = on;
+  renderGameControls();
+}
+
+function renderClock(): void {
+  const text = formatGameTime(clock.elapsedMs);
+  if (clockEl.textContent !== text) clockEl.textContent = text;
+}
+
+function renderGameControls(): void {
+  const fieldVisible = !busy && current !== null && (phase === 'playing' || phase === 'won');
+  const playing = !busy && current !== null && phase === 'playing';
+  const canStart = !busy && current !== null && (phase === 'ready' || phase === 'paused');
+  const startLabel = phase === 'paused' ? 'Продолжить' : 'Начать';
+  coverEl.hidden = fieldVisible;
+  boardEl.inert = !fieldVisible;
+  coverButton.element.hidden = !canStart;
+  coverButton.setAppearance(playIcon, startLabel);
+  toggleButton.setAppearance(playing ? pauseIcon : playIcon, playing ? 'Пауза' : startLabel);
+  toggleButton.element.disabled = !playing && !canStart;
+  resetButton.disabled = busy || !current || phase === 'ready';
+  hintButton.disabled = !playing;
+  acceptButton.disabled = !playing;
+  renderClock();
+}
+
+function stopClock(): void {
+  clock.pause();
+  window.clearInterval(clockTick);
+  clockTick = undefined;
 }
 
 /* ---------- панель дней ---------- */
 
-function buildSidebar(seeds: number[]): void {
-  daysEl.innerHTML = '';
-  dayButtons.clear();
-  const todaySeed = seeds[0]!;
-  for (const seed of seeds) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'day';
-    btn.dataset.seed = String(seed);
-
-    const isToday = seed === todaySeed;
-    const date = seedToDate(seed);
-    const label = isToday ? 'Сегодня' : `${dayFmt.format(date)}, ${weekdayFmt.format(date)}`;
-
-    const text = document.createElement('span');
-    text.className = 'day__text';
-    const labelEl = document.createElement('span');
-    labelEl.className = 'day__label';
-    labelEl.textContent = label;
-    const subEl = document.createElement('span');
-    subEl.className = 'day__sub';
-    text.append(labelEl, subEl);
-
-    const badgeEl = document.createElement('span');
-    badgeEl.className = 'day__status';
-
-    btn.append(text, badgeEl);
-    btn.addEventListener('click', () => void openDay(seed));
-    daysEl.appendChild(btn);
-    dayButtons.set(seed, { btn, sub: subEl, status: badgeEl });
-  }
-  refreshSidebar();
+function daysAreHorizontal(): boolean {
+  return getComputedStyle(daysEl).flexDirection === 'row';
 }
 
-/**
- * Лёгкое чтение записи дня без тяжёлой валидации кэша — вызывается часто
- * (в том числе на каждый ввод), поэтому никаких sanitize/querySelector.
- */
-// TODO - ?
+function updateDayScrollButtons(): void {
+  const horizontal = daysAreHorizontal();
+  const { scrollLeft, scrollTop, scrollWidth, scrollHeight, clientWidth, clientHeight } = daysEl;
+  const position = horizontal ? scrollLeft : scrollTop;
+  const limit = horizontal ? scrollWidth - clientWidth : scrollHeight - clientHeight;
+  scrollBackButton.disabled = position <= 1;
+  scrollForwardButton.disabled = position >= limit - 1;
+}
+
+function scrollDays(direction: -1 | 1): void {
+  if (daysAreHorizontal()) {
+    daysEl.scrollBy({ left: direction * Math.floor(daysEl.clientWidth * 0.8) });
+  } else {
+    daysEl.scrollBy({ top: direction * Math.floor(daysEl.clientHeight * 0.8) });
+  }
+}
+
+function buildDayScrollControls(): void {
+  scrollBackButton = createIconButton({
+    icon: arrowUpIcon, label: 'Более недавние дни', iconOnly: true, onClick: () => scrollDays(-1),
+  }).element;
+  scrollForwardButton = createIconButton({
+    icon: arrowDownIcon, label: 'Более ранние дни', iconOnly: true, onClick: () => scrollDays(1),
+  }).element;
+  for (const button of [scrollBackButton, scrollForwardButton]) {
+    button.classList.add('sidebar__scroll');
+    button.setAttribute('aria-controls', daysEl.id);
+  }
+  daysEl.before(scrollBackButton);
+  daysEl.after(scrollForwardButton);
+  daysEl.addEventListener('scroll', updateDayScrollButtons, { passive: true });
+  new ResizeObserver(updateDayScrollButtons).observe(daysEl);
+  updateDayScrollButtons();
+}
+
+function buildSidebar(seeds: number[]): void {
+  daysEl.replaceChildren();
+  daysEl.scrollLeft = 0;
+  daysEl.scrollTop = 0;
+  dayButtons.clear();
+  const [firstSeed] = seeds;
+  for (const seed of seeds) {
+    const date = seedToDate(seed);
+    const label = seed === firstSeed ? 'Сегодня' : `${dayFmt.format(date)}, ${weekdayFmt.format(date)}`;
+    const button = createDayButton({ seed, label, onClick: () => void openDay(seed) });
+    daysEl.appendChild(button.element);
+    dayButtons.set(seed, button);
+  }
+  refreshSidebar();
+  updateDayScrollButtons();
+}
+
 function dayMeta(seed: number): DayMeta {
-  const rec = store.days[String(seed)];
-  const puzzle = rec?.puzzle;
-  const info =
-    puzzle && isString(puzzle.title) && isNumber(puzzle.open)
-      ? { title: puzzle.title, open: puzzle.open }
-      : pickCombo(seed); // точных данных нет — дешёвый прогноз по seed
-  const progress = rec?.progress;
-  const status: DayStatus =
-    progress && isArrayOf(progress.cells, isNumber)
-      ? isBoolean(progress.won) && progress.won
-        ? 'won'
-        : 'started'
-      : 'new';
-  return { ...info, status };
+  if (current?.seed === seed) {
+    return { info: current, status: progressStatus(initial, cells, phase === 'won') };
+  }
+  const record = storage.read(seed);
+  if (!record) return { info: null, status: 'new' };
+  const { puzzle, progress } = record;
+  return {
+    info: puzzle,
+    status: progress
+      ? progressStatus(puzzle.initial.flat(), progress.cells, progress.won)
+      : 'new',
+  };
 }
 
 function refreshSidebar(): void {
-  for (const [seed, ui] of dayButtons) {
-    const active = seed === currentSeed;
-    ui.btn.classList.toggle('day--active', active);
-    if (active) ui.btn.setAttribute('aria-current', 'true');
-    else ui.btn.removeAttribute('aria-current');
-
-    const { title, open, status } = dayMeta(seed);
-    ui.sub.textContent = `${title} · ${open}`;
-    ui.btn.classList.toggle('day--won', status === 'won');
-    ui.btn.title =
-      status === 'won' ? 'Решено' : status === 'started' ? 'Начато' : 'Ещё не открыто';
-    ui.status.dataset.status = status;
-    ui.status.textContent = status === 'won' ? '✓' : status === 'started' ? '●' : '';
-  }
+  for (const [seed, button] of dayButtons) button.render(dayMeta(seed), seed === current?.seed);
 }
 
 /* ---------- партия дня ---------- */
 
 function applyDay(puzzle: GeneratedPuzzle, progress: GameProgress | null): void {
-  currentSeed = puzzle.seed;
   current = puzzle;
   initial = puzzle.initial.flat();
   solution = puzzle.solution.flat();
+  phase = progress?.won ? 'won' : progress ? 'paused' : 'ready';
+  clock.reset(progress?.elapsedMs ?? 0);
 
-  if (progress) {
-    cells = [...progress.cells];
-    hinted = new Set(progress.hinted);
-    hints = progress.hints;
-    won = progress.won;
-    // Начальные цифры дня важнее сохранённого прогресса.
-    for (let i = 0; i < TOTAL; i++) {
-      if ((initial[i] ?? 0) !== 0) cells[i] = initial[i]!;
-    }
-  } else {
-    cells = [...initial];
-    hinted = new Set();
-    hints = 0;
-    won = false;
-  }
+  // Начальные цифры дня важнее сохранённого прогресса.
+  cells = initial.map((given, i) => given || progress?.cells[i] || 0);
+  hinted = new Set(progress?.hinted);
 
   buildBoard();
   renderAllCells();
-  updateMetaInfo();
+  renderGameControls();
   refreshSidebar();
 
   const dateStr = fullFmt.format(seedToDate(puzzle.seed));
-  if (won) {
+  metaEl.textContent =
+    `${dateStr} · уровень «${puzzle.title}» · открыто ${puzzle.open} из ${TOTAL}`;
+  if (phase === 'won') {
     setStatus(`${dateStr}: уровень «${puzzle.title}» решён 🎉`, 'success');
   } else if (progress) {
     setStatus(`${dateStr}: продолжаем с сохранённого прогресса.`, 'info');
@@ -383,12 +282,12 @@ function applyDay(puzzle: GeneratedPuzzle, progress: GameProgress | null): void 
 }
 
 async function openDay(seed: number): Promise<void> {
-  if (busy || seed === currentSeed) return;
-  saveCurrentProgress();
+  if (busy || seed === current?.seed) return;
+  pauseGame();
 
   // Кэш: день уже генерировался
-  const cached = getRecord(seed);
-  if (cached.puzzle) {
+  const cached = storage.read(seed);
+  if (cached) {
     applyDay(cached.puzzle, cached.progress);
     return;
   }
@@ -396,96 +295,90 @@ async function openDay(seed: number): Promise<void> {
   setBusy(true);
   setStatus('Генерируем поле дня…', 'info');
   try {
-    const puzzle = await generateAsync(seed);
-    cachePuzzle(puzzle);
+    const puzzle = await requestPuzzle(seed);
+    storage.save(puzzle, null);
     applyDay(puzzle, null);
-  } catch {
-    try {
-      const puzzle = generatePuzzle(seed);
-      cachePuzzle(puzzle);
-      applyDay(puzzle, null);
-    } catch (err) {
-      setStatus(`Не удалось сгенерировать поле дня: ${String(err)}`, 'error');
-    }
+  } catch (err) {
+    setStatus(err instanceof Error ? err.message : 'Не удалось открыть день.', 'error');
   } finally {
     setBusy(false);
+    refreshCalendar();
   }
 }
 
 /* ---------- действия ---------- */
 
+function startGame(): void {
+  if (!current || busy || (phase !== 'ready' && phase !== 'paused')) return;
+  phase = 'playing';
+  clock.start();
+  clockTick = window.setInterval(renderClock, 250);
+  renderGameControls();
+}
+
+function pauseGame(): void {
+  if (phase !== 'playing') return;
+  stopClock();
+  phase = 'paused';
+  renderGameControls();
+  progressChanged(true);
+}
+
+function toggleGame(): void {
+  if (phase === 'playing') pauseGame();
+  else startGame();
+}
+
 function doReset(): void {
   if (!current || busy) return;
+  stopClock();
+  clock.reset();
+  phase = 'ready';
   cells = [...initial];
   hinted = new Set();
-  hints = 0;
-  won = false;
   renderAllCells();
-  saveCurrentProgress();
-  refreshSidebar();
+  renderGameControls();
+  progressChanged(true);
   setStatus('Поле сброшено к начальному состоянию.', 'info');
+  coverButton.element.focus();
 }
 
 function doHint(): void {
-  if (!current || busy) return;
-  if (won) {
-    setStatus('Головоломка уже решена.', 'success');
-    return;
-  }
+  if (!current || busy || phase !== 'playing') return;
   const candidates: number[] = [];
   for (let i = 0; i < TOTAL; i++) {
     if ((initial[i] ?? 0) === 0 && !hinted.has(i) && cells[i] !== solution[i]) candidates.push(i);
   }
   if (candidates.length === 0) {
-    setStatus('Все клетки заполнены верно — нажмите «Проверить».', 'info');
+    setStatus('Все клетки заполнены верно — нажмите «Принять».', 'info');
     return;
   }
   const idx = candidates[Math.floor(Math.random() * candidates.length)]!;
-  cells[idx] = solution[idx]!;
+  const value = solution[idx]!;
+  cells[idx] = value;
   hinted.add(idx);
-  hints += 1;
   renderCell(idx);
-  saveCurrentProgress();
-  refreshSidebar();
-  const row = Math.floor(idx / SIZE) + 1;
-  const col = (idx % SIZE) + 1;
-  setStatus(`Подсказка: число ${solution[idx]} стоит в ряду ${row}, колонке ${col}.`, 'info');
+  progressChanged(true);
+  const { row, col } = cellPosition(idx);
+  setStatus(`Подсказка: число ${value} стоит в ряду ${row}, колонке ${col}.`, 'info');
   focusCell(idx);
 }
 
 function doCheck(): void {
-  if (!current || busy) return;
-  if (won) {
-    setStatus('Головоломка уже решена. 🎉', 'success');
-    return;
-  }
-  let wrong = 0;
-  let empty = 0;
-  for (let i = 0; i < TOTAL; i++) {
-    const v = cells[i] ?? 0;
-    if (v === 0) {
-      empty += 1;
-      continue;
-    }
-    const input = inputs[i];
-    if (!input) continue;
-    if (v !== solution[i]) {
-      wrong += 1;
-      input.classList.add('cell--error');
-    } else {
-      input.classList.remove('cell--error');
-    }
-  }
+  if (!current || busy || phase !== 'playing') return;
+  const { mistakes, empty } = checkBoard(cells, solution);
+  const wrong = mistakes.length;
   if (wrong === 0 && empty === 0) {
-    won = true;
+    stopClock();
+    phase = 'won';
     renderAllCells();
-    saveCurrentProgress();
-    refreshSidebar();
+    renderGameControls();
+    progressChanged(true);
     setStatus(`Верно! Игра дня решена 🎉 Уровень «${current.title}»`, 'success');
     return;
   }
-  saveCurrentProgress();
-  refreshSidebar();
+  const invalidCells = new Set(mistakes);
+  inputs.forEach((input, i) => input.classList.toggle('cell--error', invalidCells.has(i)));
   if (wrong > 0) {
     setStatus(`Ошибок: ${wrong} — клетки подсвечены красным. Пустых клеток: ${empty}.`, 'error');
   } else {
@@ -498,112 +391,158 @@ function doCheck(): void {
 function buildShell(): void {
   app.innerHTML = `
     <div class="layout">
-      <aside class="sidebar">
-        <h2 class="sidebar__title">Игры дня</h2>
+      <header class="game__header">
+        <h1 class="game__title">Numbrik</h1>
+      </header>
+      <aside class="sidebar" aria-labelledby="days-title">
+        <h2 class="sidebar__title" id="days-title">Игры дня</h2>
         <div class="days" id="days"></div>
       </aside>
       <main class="game">
-        <header class="game__header">
-          <h1 class="game__title">Numbrik</h1>
-          <p class="game__rules">
-            Заполните поле ${SIZE}×${SIZE} числами от 1 до ${TOTAL}: каждое следующее число
-            стоит рядом с предыдущим по горизонтали или вертикали. Новая игра появляется
-            в полночь по вашему времени.
+        <section class="game__play" aria-label="Игровое поле">
+          <header class="play-header">
+            <p class="meta" id="meta"></p>
+            <div class="counter" id="clock" role="timer" aria-label="Время игры">00:00</div>
+          </header>
+          <div class="board-frame">
+            <div class="board" id="board" inert></div>
+            <div class="board-cover" id="board-cover"></div>
+          </div>
+          <footer class="play-footer">
+            <div class="controls" id="controls" role="group" aria-label="Управление игрой"></div>
+          </footer>
+        </section>
+        <div class="game__messages">
+          <p class="status" id="status" role="status" aria-live="polite"></p>
+          <p class="status status--error" id="storage-notice" role="status" hidden>
+            Прогресс не сохранится, если закрыть или перезагрузить страницу.
           </p>
-        </header>
-        <p class="meta" id="meta"></p>
-        <div class="board" id="board"></div>
-        <div class="controls">
-          <button type="button" class="btn" id="btn-reset">Сбросить</button>
-          <button type="button" class="btn" id="btn-hint">Подсказка</button>
-          <button type="button" class="btn btn--primary" id="btn-check">Проверить</button>
         </div>
-        <p class="status" id="status" role="status" aria-live="polite"></p>
       </main>
     </div>`;
 
-  boardEl = qs<HTMLElement>('#board', app);
-  metaEl = qs<HTMLElement>('#meta', app);
-  statusEl = qs<HTMLElement>('#status', app);
-  daysEl = qs<HTMLElement>('#days', app);
+  boardEl = requireElement('#board', app);
+  boardEl.style.setProperty('--n', String(SIZE));
+  coverEl = requireElement('#board-cover', app);
+  clockEl = requireElement('#clock', app);
+  metaEl = requireElement('#meta', app);
+  statusEl = requireElement('#status', app);
+  storageNoticeEl = requireElement('#storage-notice', app);
+  daysEl = requireElement('#days', app);
+  buildDayScrollControls();
 
-  controlBtns.length = 0;
-  const resetBtn = qs<HTMLButtonElement>('#btn-reset', app);
-  const hintBtn = qs<HTMLButtonElement>('#btn-hint', app);
-  const checkBtn = qs<HTMLButtonElement>('#btn-check', app);
-  controlBtns.push(resetBtn, hintBtn, checkBtn);
-  resetBtn.addEventListener('click', doReset);
-  hintBtn.addEventListener('click', doHint);
-  checkBtn.addEventListener('click', doCheck);
+  coverButton = createIconButton({ icon: playIcon, label: 'Начать', onClick: startGame, primary: true });
+  coverEl.append(coverButton.element);
+  toggleButton = createIconButton({ icon: playIcon, label: 'Начать', onClick: toggleGame, iconOnly: true });
+  resetButton = createIconButton({ icon: resetIcon, label: 'Сбросить', onClick: doReset, iconOnly: true }).element;
+  hintButton = createIconButton({ icon: hintIcon, label: 'Подсказка', onClick: doHint, iconOnly: true }).element;
+  acceptButton = createIconButton({
+    icon: acceptIcon,
+    label: 'Принять',
+    onClick: doCheck,
+    iconOnly: true,
+    primary: true,
+  }).element;
+  requireElement('#controls', app).append(toggleButton.element, resetButton, hintButton, acceptButton);
+  renderGameControls();
 
-  // TODO
-  boardEl.addEventListener('input', (e) => {
-    const input = e.target;
-    if (!isInputElement(input) || !input.classList.contains('cell') || input.readOnly || busy) return;
+  boardEl.addEventListener('input', onCellInput);
+  boardEl.addEventListener('focusin', onCellFocus);
+  boardEl.addEventListener('keydown', onCellKeyDown);
+}
 
-    const idx = Number(input.dataset.index);
-    const digits = input.value.replace(/\D/g, '').slice(0, 2);
+function isBoardCell(target: EventTarget | null): target is HTMLInputElement {
+  return target instanceof HTMLInputElement && target.classList.contains('cell');
+}
 
-    if (input.value !== digits) input.value = digits;
-    input.classList.remove('cell--error');
+const RANGE_MESSAGE = `Введите число от 1 до ${TOTAL}.`;
 
-    // TODO запись в cells и saveCurrentProgress нужно делать после потери фокуса (или по debounce)
-    cells[idx] = digits === '' ? 0 : Number(digits);
-    saveCurrentProgress();
-    // TODO зачем обновлять sidebar после каждого ввода (проверить)
-    refreshSidebar();
-  });
+function onCellInput({ target }: Event): void {
+  if (!isBoardCell(target) || target.readOnly || busy || phase !== 'playing') return;
 
-  boardEl.addEventListener('focusin', (e) => {
-    const input = e.target;
-    // Клик по клетке выделяет число целиком: следующий ввод заменяет его.
-    if (isInputElement(input) && input.classList.contains('cell') && !input.readOnly) input.select();
-  });
+  const index = Number(target.dataset.index);
+  const previous = cells[index] ?? 0;
+  const value = Number(target.value.replace(/\D/g, '').slice(0, target.maxLength));
 
-  boardEl.addEventListener('keydown', (e) => {
-    const input = e.target;
-    if (!isInputElement(input) || !input.classList.contains('cell')) return;
-    const idx = Number(input.dataset.index);
-    const col = idx % SIZE;
-    let next = -1;
-    switch (e.key) {
-      case 'ArrowLeft':
-        next = col === 0 ? -1 : idx - 1;
-        break;
-      case 'ArrowRight':
-        next = col === SIZE - 1 ? -1 : idx + 1;
-        break;
-      case 'ArrowUp':
-        next = idx < SIZE ? -1 : idx - SIZE;
-        break;
-      case 'ArrowDown':
-      case 'Enter':
-        next = idx >= TOTAL - SIZE ? -1 : idx + SIZE;
-        break;
-      case 'Escape':
-        input.blur();
-        return;
-      default:
-        return;
-    }
-    e.preventDefault();
-    focusCell(next);
-  });
+  if (!isCellValue(value)) {
+    target.value = formatCellValue(previous);
+    setStatus(RANGE_MESSAGE, 'error');
+    return;
+  }
+
+  const display = formatCellValue(value);
+  if (target.value !== display) target.value = display;
+  if (statusEl.textContent === RANGE_MESSAGE) setStatus('', 'info');
+  if (value === previous) return;
+
+  target.classList.remove('cell--error');
+  cells[index] = value;
+  progressChanged();
+}
+
+function onCellFocus({ target }: FocusEvent): void {
+  if (isBoardCell(target) && !target.readOnly) target.select();
+}
+
+function onCellKeyDown(event: KeyboardEvent): void {
+  const { target, key } = event;
+  if (!isBoardCell(target)) return;
+  const index = Number(target.dataset.index);
+  const col = index % SIZE;
+  let next: number;
+  switch (key) {
+    case 'ArrowLeft':
+      next = col === 0 ? -1 : index - 1;
+      break;
+    case 'ArrowRight':
+      next = col === SIZE - 1 ? -1 : index + 1;
+      break;
+    case 'ArrowUp':
+      next = index - SIZE;
+      break;
+    case 'ArrowDown':
+    case 'Enter':
+      next = index + SIZE;
+      break;
+    case 'Escape':
+      target.blur();
+      return;
+    default:
+      return;
+  }
+  event.preventDefault();
+  focusCell(next);
 }
 
 /* ---------- старт ---------- */
 
-function boot(): void {
-  store = loadStore();
-  buildShell();
+function refreshCalendar(): void {
+  if (busy) return;
   const seeds = recentSeeds(DAYS_IN_LIST);
-  pruneStore(seeds);
+  const [nextToday] = seeds;
+  if (nextToday === undefined || nextToday === todaySeed) return;
+
+  todaySeed = nextToday;
+  storage.prune(seeds.at(-1) ?? nextToday);
   buildSidebar(seeds);
-  void openDay(seeds[0]!);
+  if (!current || !dayButtons.has(current.seed)) void openDay(todaySeed);
+}
+
+function boot(): void {
+  buildShell();
+  storage = createDayStorage(() => window.localStorage, (unavailable) => {
+    storageNoticeEl.hidden = !unavailable;
+  });
+  refreshCalendar();
 }
 
 try {
   boot();
 } catch (err) {
-  app.innerHTML = `<p class="status status--error">Ошибка запуска: ${String(err)}</p>`;
+  const message = document.createElement('p');
+  message.className = 'status status--error';
+  message.textContent = `Ошибка запуска: ${String(err)}`;
+  app.replaceChildren(message);
 }
+
+// TODO сделать визуальный эффект змейки повсему полю в случае правильного финального решения после нажатия на кнопку "Принять"

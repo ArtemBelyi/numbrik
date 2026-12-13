@@ -1,5 +1,5 @@
 import { TOTAL, SIZE, DIFFICULTIES, STEP_BUDGET, MAX_ATTEMPTS_PER_MASK } from "./consts.ts";
-import type { GeneratedPuzzle, LevelInfo } from "./types.ts";
+import type { Difficulty, GeneratedPuzzle } from "./types.ts";
 
 // Принцип:
 //   1. три уровня сложности, у каждого по три фиксированные маски открытых
@@ -21,11 +21,6 @@ function mulberry32(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-/** Seed «игры дня»: локальная дата YYYYMMDD. Одна дата — одна головоломка. */
-export function dailySeed(date: Date): number {
-  return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
 }
 
 /* ---------- сетка и случайный гамильтонов путь ---------- */
@@ -53,11 +48,24 @@ function snakePath(): number[] {
   return path;
 }
 
+function reversePath(path: number[], left: number, right: number, pos?: Int32Array): void {
+  while (left < right) {
+    const a = path[left]!;
+    const b = path[right]!;
+    path[left] = b;
+    path[right] = a;
+    if (pos) {
+      pos[a] = right;
+      pos[b] = left;
+    }
+    left++;
+    right--;
+  }
+}
+
 // Backbite: берём случайный конец пути и случайного его соседа, разворачиваем.
 function backbite(path: number[], pos: Int32Array, rand: () => number, iters: number): void {
-  for (let i = 0; i < TOTAL; i++) pos[path[i]!] = i;
   for (let iter = 0; iter < iters; iter++) {
-    for (let i = 0; i < TOTAL; i++) pos[path[i]!] = i;
     const fromStart = rand() < 0.5;
     const end = fromStart ? path[0]! : path[TOTAL - 1]!;
     const nbs = neighbors[end]!;
@@ -65,10 +73,13 @@ function backbite(path: number[], pos: Int32Array, rand: () => number, iters: nu
     const k = pos[u]!;
     if (fromStart) {
       if (k <= 1) continue;
-      path.unshift(...path.splice(k).reverse());
+      // [начало, хвост] → [развёрнутый хвост, начало] без временных массивов.
+      reversePath(path, 0, TOTAL - 1);
+      reversePath(path, TOTAL - k, TOTAL - 1);
+      for (let i = 0; i < TOTAL; i++) pos[path[i]!] = i;
     } else {
       if (k >= TOTAL - 2) continue;
-      path.push(...path.splice(k + 1).reverse());
+      reversePath(path, k + 1, TOTAL - 1, pos);
     }
   }
 }
@@ -92,7 +103,8 @@ function maskCells(rows: string[], expectedOpen: number, label: string): boolean
 
 /* ---------- решатель ---------- */
 
-function countSolutions(givens: number[], limit = 2): number {
+function countSolutions(givens: number[]): number {
+  const limit = 2;
   const buildPos = (values: number[]): Map<number, number> => {
     const m = new Map<number, number>();
     for (let c = 0; c < TOTAL; c++) {
@@ -144,16 +156,14 @@ function countSolutions(givens: number[], limit = 2): number {
     }
     const prev = place[k - 1]!;
     const fixed = givenPos.get(k);
-    let candidates: number[];
-    if (fixed !== undefined) {
-      // Число-подсказка обязано встать ровно в свою клетку.
-      candidates = used[fixed] === 0 && neighbors[prev]!.includes(fixed) ? [fixed] : [];
-    } else {
-      candidates = neighbors[prev]!.filter((c) => used[c] === 0 && values[c] === 0);
-    }
+    const adjacent = neighbors[prev]!;
+    if (fixed !== undefined && !adjacent.includes(fixed)) return;
+    const nCandidates = fixed === undefined ? adjacent.length : 1;
     const goalVal = nextHintVal[k]!;
     const goalCell = nextHintCell[k]!;
-    for (const c of candidates) {
+    for (let i = 0; i < nCandidates; i++) {
+      const c = fixed ?? adjacent[i]!;
+      if (used[c] !== 0 || (fixed === undefined && values[c] !== 0)) continue;
       if (goalCell >= 0) {
         const gap = goalVal - k;
         const d = Math.abs(rowOf[c]! - rowOf[goalCell]!) + Math.abs(colOf[c]! - colOf[goalCell]!);
@@ -198,12 +208,16 @@ function shuffledCombos(seed: number): { di: number; mi: number }[] {
   return combos;
 }
 
-/** Дешёвый прогноз уровня дня (без тяжёлой генерации) — для списка дней. */
-export function pickCombo(seed: number): LevelInfo {
-  const { di } = shuffledCombos(seed)[0]!;
-  const spec = DIFFICULTIES[di]!;
-  return { title: spec.title, open: spec.open };
+export interface ComboSample {
+  difficulty: Difficulty;
+  maskIndex: number;
+  attempts: number;
+  backbiteMs: number;
+  solverMs: number;
+  found: boolean;
 }
+
+type MeasureCombo = (sample: ComboSample) => void;
 
 /**
  * Попытка сгенерировать головоломку для конкретной маски.
@@ -214,6 +228,7 @@ export function tryGenerateCombo(
   seed: number,
   difficultyIndex: number,
   maskIndex: number,
+  measure?: MeasureCombo,
 ): GeneratedPuzzle | null {
   const spec = DIFFICULTIES[difficultyIndex];
   const rows = spec?.masks[maskIndex];
@@ -224,10 +239,22 @@ export function tryGenerateCombo(
 
   const path = snakePath();
   const pos = new Int32Array(TOTAL);
+  for (let i = 0; i < TOTAL; i++) pos[path[i]!] = i;
+  let backbiteStart = measure ? performance.now() : 0;
   backbite(path, pos, rand, 100_000);
+  let backbiteMs = measure ? performance.now() - backbiteStart : 0;
+  let solverMs = 0;
+
+  const report = (attempts: number, found: boolean) => {
+    measure?.({ difficulty: spec.id, maskIndex, attempts, backbiteMs, solverMs, found });
+  };
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS_PER_MASK; attempt++) {
-    if (attempt > 0) backbite(path, pos, rand, 2_000);
+    if (attempt > 0) {
+      if (measure) backbiteStart = performance.now();
+      backbite(path, pos, rand, 2_000);
+      if (measure) backbiteMs += performance.now() - backbiteStart;
+    }
 
     // Решателю нужен якорь: число 1 или 81 должно стоять в открытой клетке.
     if (!open[path[0]!] && !open[path[TOTAL - 1]!]) continue;
@@ -238,7 +265,10 @@ export function tryGenerateCombo(
     });
     const givens = solutionFlat.map((v, c) => (open[c] ? v : 0));
 
-    if (countSolutions(givens, 2) !== 1) continue;
+    const solverStart = measure ? performance.now() : 0;
+    const count = countSolutions(givens);
+    if (measure) solverMs += performance.now() - solverStart;
+    if (count !== 1) continue;
 
     // Контроль: путь действительно гамильтонов.
     for (let i = 1; i < TOTAL; i++) {
@@ -247,6 +277,7 @@ export function tryGenerateCombo(
       }
     }
 
+    report(attempt + 1, true);
     return {
       seed,
       difficulty: spec.id,
@@ -259,6 +290,7 @@ export function tryGenerateCombo(
       solution: toRows(solutionFlat),
     };
   }
+  report(MAX_ATTEMPTS_PER_MASK, false);
   return null;
 }
 
@@ -267,9 +299,9 @@ export function tryGenerateCombo(
  * при неудаче — перебор остальных комбинаций в той же последовательности.
  * Один seed — всегда одна и та же головоломка.
  */
-export function generatePuzzle(seed: number): GeneratedPuzzle {
+export function generatePuzzle(seed: number, measure?: MeasureCombo): GeneratedPuzzle {
   for (const { di, mi } of shuffledCombos(seed)) {
-    const puzzle = tryGenerateCombo(seed, di, mi);
+    const puzzle = tryGenerateCombo(seed, di, mi, measure);
     if (puzzle) return puzzle;
   }
   throw new Error('Ни одна маска не дала единственное решение — попробуйте другой seed');

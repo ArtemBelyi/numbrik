@@ -3,7 +3,9 @@
 //   npm run puzzle -- --seed 123      # одна головоломка из seed
 //   npm run puzzle -- --daily 20261205  # игра дня за конкретную дату
 import { DIFFICULTIES } from '../src/consts.ts';
-import { dailySeed, generatePuzzle, tryGenerateCombo } from '../src/generator.ts';
+import { dailySeed, recentSeeds } from '../src/day-dates.ts';
+import { generatePuzzle, tryGenerateCombo } from '../src/generator.ts';
+import type { ComboSample } from '../src/generator.ts';
 import type { GeneratedPuzzle } from '../src/types.ts';
 
 function argOf(name: string, def: number): number {
@@ -49,17 +51,27 @@ if (process.argv.includes('--sweep')) {
   }
 } else if (process.argv.includes('--stress')) {
   const days = argOf('days', 60);
-  const now = new Date();
+  const profile = process.argv.includes('--profile');
   let totalMs = 0;
   let maxMs = 0;
   let maxSeed = 0;
   let maxAttempts = 0;
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    const seed = dailySeed(d);
-    const t0 = Date.now();
-    const p = generatePuzzle(seed);
-    const ms = Date.now() - t0;
+  let maxTotalAttempts = 0;
+  for (const seed of recentSeeds(days).reverse()) {
+    const samples: ComboSample[] = [];
+    const t0 = performance.now();
+    const p = generatePuzzle(seed, profile ? (sample) => samples.push(sample) : undefined);
+    const ms = performance.now() - t0;
+    let totalAttempts = 0;
+    for (const sample of samples) {
+      totalAttempts += sample.attempts;
+      console.log(
+        `  ${seed}: ${sample.difficulty} маска №${sample.maskIndex + 1} — ` +
+        `${sample.found ? 'найдено' : 'не найдено'}, попыток ${sample.attempts}, ` +
+        `backbite ${sample.backbiteMs.toFixed(1)} ms, решатель ${sample.solverMs.toFixed(1)} ms`,
+      );
+    }
+    maxTotalAttempts = Math.max(maxTotalAttempts, totalAttempts);
     totalMs += ms;
     if (ms > maxMs) {
       maxMs = ms;
@@ -67,12 +79,13 @@ if (process.argv.includes('--sweep')) {
     }
     maxAttempts = Math.max(maxAttempts, p.attempts);
     console.log(
-      `${seed}: ${p.difficulty} маска №${p.maskIndex + 1}, попыток ${p.attempts}, ${ms} ms`,
+      `${seed}: ${p.difficulty} маска №${p.maskIndex + 1}, попыток ${p.attempts}, ${Math.round(ms)} ms`,
     );
   }
   console.log(
-    `\nИтого: ${days} игр, суммарно ${totalMs} ms, средняя ${Math.round(totalMs / days)} ms, ` +
-      `максимум ${maxMs} ms (seed ${maxSeed}), максимум попыток ${maxAttempts}`,
+    `\nИтого: ${days} игр, суммарно ${Math.round(totalMs)} ms, средняя ${Math.round(totalMs / days)} ms, ` +
+      `максимум ${Math.round(maxMs)} ms (seed ${maxSeed}), максимум попыток успешной маски ${maxAttempts}` +
+      (profile ? `, максимум попыток по всем маскам за день ${maxTotalAttempts}` : ''),
   );
 } else if (process.argv.includes('--daily')) {
   printPuzzle(generatePuzzle(argOf('daily', dailySeed(new Date()))));

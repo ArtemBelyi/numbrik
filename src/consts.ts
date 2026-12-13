@@ -1,8 +1,8 @@
-import type {Difficulty, DifficultySpec} from "./types.ts";
+import type { DifficultySpec } from "./types.ts";
 
 export const STORAGE_KEY = 'numbrik:daily:quest';
 
-export const DAYS_IN_LIST = 14;
+export const DAYS_IN_LIST = 20;
 
 export const SIZE = 9;
 
@@ -11,8 +11,6 @@ export const TOTAL = SIZE * SIZE;
 export const MAX_ATTEMPTS_PER_MASK = 150;
 
 export const STEP_BUDGET = 100_000;
-
-export const DIFFICULTIES_LEVELS: readonly Difficulty[] = ['easy', 'medium', 'hard'];
 
 export const DIFFICULTIES: DifficultySpec[] = [
     {

@@ -26,22 +26,12 @@ export interface DifficultySpec {
 export interface GameProgress {
     cells: number[];
     hinted: number[];
-    hints: number;
     won: boolean;
+    elapsedMs: number;
 }
 
 export interface DayRecord {
     puzzle: GeneratedPuzzle;
-    progress: GameProgress | null;
-}
-
-export interface DailyStore {
-    days: Record<string, DayRecord>;
-}
-
-/** Валидированная запись дня для чтения из хранилища. */
-export interface StoredDay {
-    puzzle: GeneratedPuzzle | null;
     progress: GameProgress | null;
 }
 
@@ -54,14 +44,9 @@ export type DayStatus = 'won' | 'started' | 'new';
 
 export type StatusKind = 'info' | 'error' | 'success';
 
-export interface DayMeta extends LevelInfo {
+export interface DayMeta {
+    info: LevelInfo | null;
     status: DayStatus;
-}
-
-export interface DayUi {
-    btn: HTMLButtonElement;
-    sub: HTMLElement;
-    status: HTMLElement;
 }
 
 export interface WorkerRequest {
