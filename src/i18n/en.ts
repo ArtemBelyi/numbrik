@@ -42,4 +42,9 @@ export const en = {
   'generator.unavailable': 'The puzzle generator is unavailable. Try opening the day again.',
   'generator.failed': 'Couldn’t generate a puzzle for this day.',
   'generator.timeout': 'Puzzle generation took too long. Try opening the day again.',
+  'modal.close': 'Close',
+  'modal.demo.open': 'Open test dialog',
+  'modal.demo.title': 'Test dialog',
+  'modal.demo.body': 'Press Tab to move between buttons. Press Esc to close the dialog.',
+  'modal.demo.done': 'Done',
 } satisfies typeof ru;

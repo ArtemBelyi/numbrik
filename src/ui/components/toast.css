@@ -1,0 +1,30 @@
+.toast-region {
+  pointer-events: none;
+}
+
+.toast {
+  display: inline-block;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--frame);
+  border-radius: 12px;
+  background: var(--btn-bg);
+  color: var(--ink);
+  box-shadow: var(--control-shadow);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: toast-enter 140ms ease-out;
+  }
+
+  @keyframes toast-enter {
+    from {
+      opacity: 0;
+    }
+  }
+}

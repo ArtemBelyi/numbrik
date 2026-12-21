@@ -1,17 +1,18 @@
-import playIcon from '../../assets/svg/play.svg';
-import pauseIcon from '../../assets/svg/pause.svg';
-import resetIcon from '../../assets/svg/refresh.svg';
-import hintIcon from '../../assets/svg/bulb.svg';
-import acceptIcon from '../../assets/svg/done.svg';
-import { TOTAL } from '../../core/consts.ts';
-import { seedToDate } from '../../core/day-dates.ts';
-import { formatGameTime } from '../../core/game-clock.ts';
-import type { GameController } from '../../game/game-controller.ts';
-import type { I18n } from '../../i18n/index.ts';
-import type { GameState, GameStore } from '../../state/store.ts';
+import playIcon from '@/assets/svg/play.svg';
+import pauseIcon from '@/assets/svg/pause.svg';
+import resetIcon from '@/assets/svg/refresh.svg';
+import hintIcon from '@/assets/svg/bulb.svg';
+import acceptIcon from '@/assets/svg/done.svg';
+import { TOTAL } from '@/core/consts.ts';
+import { seedToDate } from '@/core/day-dates.ts';
+import { formatGameTime } from '@/core/game-clock.ts';
+import type { GameController } from '@/game/game-controller.ts';
+import type { I18n } from '@/i18n/index.ts';
+import type { GameState, GameStore } from '@/state/store.ts';
 import { createBoard } from '../components/board.ts';
 import { createDaysSidebar } from '../components/days-sidebar.ts';
 import { createIconButton } from '../components/icon-button.ts';
+import { createToast } from '../components/toast.ts';
 import { requireElement } from '../dom.ts';
 
 export function mountGameScreen(app: HTMLElement, store: GameStore, game: GameController, i18n: I18n): void {
@@ -40,7 +41,9 @@ export function mountGameScreen(app: HTMLElement, store: GameStore, game: GameCo
           </footer>
         </section>
         <div class="game__messages">
-          <p class="status" id="status" role="status" aria-live="polite"></p>
+          <div class="game__message-slot">
+            <p class="status" id="status" role="status" aria-live="polite"></p>
+          </div>
           <p class="status status--error" id="storage-notice" role="status" hidden>
             ${t('status.storageUnavailable')}
           </p>
@@ -55,6 +58,8 @@ export function mountGameScreen(app: HTMLElement, store: GameStore, game: GameCo
   const meta = requireElement('#meta', app);
   const statusEl = requireElement('#status', app);
   const storageNotice = requireElement('#storage-notice', app);
+  const toast = createToast();
+  requireElement('.game__message-slot', app).append(toast.element);
 
   const coverButton = createIconButton({ icon: playIcon, label: t('game.start'), onClick: game.start, primary: true });
   cover.append(coverButton.element);
@@ -111,8 +116,18 @@ export function mountGameScreen(app: HTMLElement, store: GameStore, game: GameCo
       if (clock.textContent !== text) clock.textContent = text;
     }
     if (status !== previous?.status) {
-      statusEl.textContent = status.message;
-      statusEl.className = status.kind === 'info' ? 'status' : `status status--${status.kind}`;
+      const { message, kind } = status;
+      if (kind === 'toast') {
+        statusEl.textContent = '';
+        statusEl.className = 'status';
+        toast.show(message, () => {
+          if (store.get().status === status) store.update({ status: { message: '', kind: 'info' } });
+        });
+      } else {
+        toast.hide();
+        statusEl.textContent = message;
+        statusEl.className = kind === 'info' ? 'status' : `status status--${kind}`;
+      }
     }
     if (state.storageUnavailable !== previous?.storageUnavailable) storageNotice.hidden = !state.storageUnavailable;
   }

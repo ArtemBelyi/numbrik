@@ -2,13 +2,22 @@ import { DAYS_IN_LIST, TOTAL } from '../core/consts.ts';
 import { recentSeeds, seedToDate } from '../core/day-dates.ts';
 import { GameClock } from '../core/game-clock.ts';
 import { cellPosition, checkBoard, hasSavedProgress, isCellValue, progressStatus } from '../core/game-rules.ts';
-import type { DayMeta, GeneratedPuzzle, GameProgress, StatusKind } from '../core/types.ts';
+import type { DayMeta, GeneratedPuzzle, GameProgress } from '../core/types.ts';
 import type { I18n } from '../i18n/index.ts';
-import type { GameStore, Party } from '../state/store.ts';
+import type { GameStore, Party, StatusKind } from '../state/store.ts';
 import type { createDayStorage } from '../storage/day-storage.ts';
 import { PuzzleRequestError, requestPuzzle } from './generator-client.ts';
 
 const SAVE_DELAY_MS = 250;
+
+function withCellValue(party: Party, index: number, value: number): Party {
+  const cells = [...party.cells];
+  cells[index] = value;
+  if (!party.mistakes.has(index)) return { ...party, cells };
+  const mistakes = new Set(party.mistakes);
+  mistakes.delete(index);
+  return { ...party, cells, mistakes };
+}
 
 export function createGameController(
   store: GameStore,
@@ -154,7 +163,7 @@ export function createGameController(
       elapsedMs: 0,
     });
     saveProgress();
-    setStatus(t('status.reset'), 'info');
+    setStatus(t('status.reset'), 'toast');
     return true;
   }
 
@@ -173,14 +182,10 @@ export function createGameController(
       return;
     }
     const value = party.solution[index]!;
-    const cells = [...party.cells];
-    cells[index] = value;
-    const mistakes = new Set(party.mistakes);
-    mistakes.delete(index);
-    store.update({ party: { ...party, cells, hinted: new Set([...party.hinted, index]), mistakes } });
+    store.update({ party: { ...withCellValue(party, index, value), hinted: new Set([...party.hinted, index]) } });
     saveProgress();
     const { row, col } = cellPosition(index);
-    setStatus(t('status.hint', { value, row, col }), 'info');
+    setStatus(t('status.hint', { value, row, col }), 'toast');
     return index;
   }
 
@@ -215,11 +220,7 @@ export function createGameController(
     }
     if (status.message === rangeMessage) setStatus('', 'info');
     if (value !== previous) {
-      const cells = [...party.cells];
-      cells[index] = value;
-      const mistakes = new Set(party.mistakes);
-      mistakes.delete(index);
-      store.update({ party: { ...party, cells, mistakes } });
+      store.update({ party: withCellValue(party, index, value) });
       clearTimeout(progressTimer);
       progressTimer = setTimeout(saveProgress, SAVE_DELAY_MS);
     }

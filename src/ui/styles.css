@@ -116,6 +116,14 @@ body {
   gap: 14px;
 }
 
+.game__message-slot {
+  display: grid;
+}
+
+.game__message-slot > * {
+  grid-area: 1 / 1;
+}
+
 /* ---------- шапка ---------- */
 
 .game__title {

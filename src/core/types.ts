@@ -37,8 +37,6 @@ export interface DayRecord {
 
 export type DayStatus = 'won' | 'started' | 'new';
 
-export type StatusKind = 'info' | 'error' | 'success';
-
 export interface DayMeta {
     info: Pick<GeneratedPuzzle, 'difficulty' | 'open'> | null;
     status: DayStatus;

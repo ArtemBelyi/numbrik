@@ -1,5 +1,5 @@
-import type { DayMeta, DayStatus } from '../../core/types.ts';
-import type { I18n } from '../../i18n/index.ts';
+import type { DayMeta, DayStatus } from '@/core/types.ts';
+import type { I18n } from '@/i18n/index.ts';
 
 interface DayButtonOptions {
   seed: number;

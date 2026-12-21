@@ -1,9 +1,9 @@
-import arrowUpIcon from '../../assets/svg/arrowUp.svg';
-import arrowDownIcon from '../../assets/svg/arrowDown.svg';
-import { seedToDate } from '../../core/day-dates.ts';
-import type { GameController } from '../../game/game-controller.ts';
-import type { I18n } from '../../i18n/index.ts';
-import type { GameState } from '../../state/store.ts';
+import arrowUpIcon from '@/assets/svg/arrowUp.svg';
+import arrowDownIcon from '@/assets/svg/arrowDown.svg';
+import { seedToDate } from '@/core/day-dates.ts';
+import type { GameController } from '@/game/game-controller.ts';
+import type { I18n } from '@/i18n/index.ts';
+import type { GameState } from '@/state/store.ts';
 import { createDayButton } from './day-button.ts';
 import { createIconButton } from './icon-button.ts';
 

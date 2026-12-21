@@ -1,6 +1,9 @@
-import type { GeneratedPuzzle, StatusKind } from '../core/types.ts';
+import { createProfile } from '../core/profile.ts';
+import type { Profile } from '../core/profile.ts';
+import type { GeneratedPuzzle } from '../core/types.ts';
 
-export type GamePhase = 'ready' | 'playing' | 'paused' | 'won';
+type GamePhase = 'ready' | 'playing' | 'paused' | 'won';
+export type StatusKind = 'info' | 'error' | 'success' | 'toast';
 
 export interface Party {
   readonly puzzle: GeneratedPuzzle;
@@ -12,7 +15,7 @@ export interface Party {
 }
 
 export interface GameState {
-  readonly profile: null; // Phase 2 introduces the persisted profile.
+  readonly profile: Profile;
   readonly party: Party | null;
   readonly phase: GamePhase;
   readonly elapsedMs: number;
@@ -26,7 +29,7 @@ type Listener = (state: GameState, previous: GameState) => void;
 
 export function createStore() {
   let state: GameState = {
-    profile: null,
+    profile: createProfile(),
     party: null,
     phase: 'ready',
     elapsedMs: 0,

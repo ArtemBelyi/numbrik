@@ -1,7 +1,7 @@
-import { SIZE, TOTAL } from '../../core/consts.ts';
-import { cellPosition, formatCellValue } from '../../core/game-rules.ts';
-import type { I18n } from '../../i18n/index.ts';
-import type { GameState } from '../../state/store.ts';
+import { SIZE, TOTAL } from '@/core/consts.ts';
+import { cellPosition, formatCellValue } from '@/core/game-rules.ts';
+import type { I18n } from '@/i18n/index.ts';
+import type { GameState } from '@/state/store.ts';
 
 function isBoardCell(target: EventTarget | null): target is HTMLInputElement {
   return target instanceof HTMLInputElement && target.classList.contains('cell');

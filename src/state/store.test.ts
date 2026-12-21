@@ -23,3 +23,11 @@ test('store publishes snapshots and stops notifying unsubscribed listeners', () 
   assert.equal(store.get().busy, false);
   assert.equal(createStore().get().party, null);
 });
+
+test('each store starts with its own profile', () => {
+  const first = createStore().get().profile;
+  const second = createStore().get().profile;
+  assert.equal(first.version, 1);
+  assert.notEqual(first, second);
+  assert.notEqual(first.stats, second.stats);
+});

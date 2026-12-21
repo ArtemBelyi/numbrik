@@ -1,5 +1,5 @@
-import { generatePuzzle } from '../core/generator.ts';
-import type { WorkerRequest, WorkerResponse } from '../core/types.ts';
+import { generatePuzzle } from '@/core/generator.ts';
+import type { WorkerRequest, WorkerResponse } from '@/core/types.ts';
 
 const ctx = self as unknown as {
   onmessage: ((e: MessageEvent<WorkerRequest>) => void) | null;
