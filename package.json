@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build && node tools/check-build-size.mjs",
     "preview": "vite preview",
     "test": "tsx --test \"src/**/*.test.ts\"",
-    "puzzle": "tsx tools/generate-puzzle.ts"
+    "puzzle": "tsx tools/generate-puzzle.ts",
+    "start": "vite"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
