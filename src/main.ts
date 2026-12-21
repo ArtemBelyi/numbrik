@@ -1,8 +1,8 @@
-import './styles.css';
-import { createDayStorage } from './day-storage.ts';
-import { requireElement } from './dom.ts';
-import { createGameController } from './game-controller.ts';
+import './ui/styles.css';
+import { createGameController } from './game/game-controller.ts';
 import { createStore } from './state/store.ts';
+import { createDayStorage } from './storage/day-storage.ts';
+import { requireElement } from './ui/dom.ts';
 import { mountGameScreen } from './ui/screens/game.ts';
 
 const app = requireElement('#app');

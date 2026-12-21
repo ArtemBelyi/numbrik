@@ -1,5 +1,5 @@
-import { SIZE, TOTAL } from '../../consts.ts';
-import { cellPosition, formatCellValue } from '../../game-rules.ts';
+import { SIZE, TOTAL } from '../../core/consts.ts';
+import { cellPosition, formatCellValue } from '../../core/game-rules.ts';
 import type { GameState } from '../../state/store.ts';
 
 function isBoardCell(target: EventTarget | null): target is HTMLInputElement {

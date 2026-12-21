@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDayStorage } from './day-storage.ts';
-import { generatePuzzle } from './generator.ts';
+import { generatePuzzle } from '../core/generator.ts';
 
 const puzzle = generatePuzzle(20261205);
 

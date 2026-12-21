@@ -1,4 +1,4 @@
-import type { GeneratedPuzzle, StatusKind } from '../types.ts';
+import type { GeneratedPuzzle, StatusKind } from '../core/types.ts';
 
 export type GamePhase = 'ready' | 'playing' | 'paused' | 'won';
 

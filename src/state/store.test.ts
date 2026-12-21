@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createStore } from './state/store.ts';
+import { createStore } from './store.ts';
 
 test('store publishes snapshots and stops notifying unsubscribed listeners', () => {
   const store = createStore();

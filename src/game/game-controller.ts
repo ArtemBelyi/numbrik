@@ -1,11 +1,11 @@
-import { DAYS_IN_LIST, TOTAL } from './consts.ts';
-import { recentSeeds, seedToDate } from './day-dates.ts';
-import type { createDayStorage } from './day-storage.ts';
-import { GameClock } from './game-clock.ts';
-import { cellPosition, checkBoard, hasSavedProgress, isCellValue, progressStatus } from './game-rules.ts';
+import { DAYS_IN_LIST, TOTAL } from '../core/consts.ts';
+import { recentSeeds, seedToDate } from '../core/day-dates.ts';
+import { GameClock } from '../core/game-clock.ts';
+import { cellPosition, checkBoard, hasSavedProgress, isCellValue, progressStatus } from '../core/game-rules.ts';
+import type { DayMeta, GeneratedPuzzle, GameProgress, StatusKind } from '../core/types.ts';
+import type { GameStore, Party } from '../state/store.ts';
+import type { createDayStorage } from '../storage/day-storage.ts';
 import { requestPuzzle } from './generator-client.ts';
-import type { GameStore, Party } from './state/store.ts';
-import type { DayMeta, GeneratedPuzzle, GameProgress, StatusKind } from './types.ts';
 
 const SAVE_DELAY_MS = 250;
 const RANGE_MESSAGE = `Введите число от 1 до ${TOTAL}.`;

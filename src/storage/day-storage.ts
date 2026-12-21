@@ -1,6 +1,6 @@
-import { DIFFICULTIES, SIZE, STORAGE_KEY, TOTAL } from './consts.ts';
-import { hasSavedProgress, isCellValue } from './game-rules.ts';
-import type { DayRecord, GameProgress, GeneratedPuzzle } from './types.ts';
+import { DIFFICULTIES, SIZE, STORAGE_KEY, TOTAL } from '../core/consts.ts';
+import { hasSavedProgress, isCellValue } from '../core/game-rules.ts';
+import type { DayRecord, GameProgress, GeneratedPuzzle } from '../core/types.ts';
 
 type StorageAccess = Pick<Storage, 'getItem' | 'setItem'>;
 

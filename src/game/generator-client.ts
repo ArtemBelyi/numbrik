@@ -1,5 +1,5 @@
 import GeneratorWorker from './generator.worker.ts?worker';
-import type { GeneratedPuzzle, WorkerRequest, WorkerResponse } from './types.ts';
+import type { GeneratedPuzzle, WorkerRequest, WorkerResponse } from '../core/types.ts';
 
 const GENERATION_TIMEOUT_MS = 10_000;
 const WORKER_UNAVAILABLE = 'Генератор недоступен. Попробуйте открыть день ещё раз.';

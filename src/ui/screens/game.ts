@@ -3,15 +3,15 @@ import pauseIcon from '../../assets/svg/pause.svg';
 import resetIcon from '../../assets/svg/refresh.svg';
 import hintIcon from '../../assets/svg/bulb.svg';
 import acceptIcon from '../../assets/svg/done.svg';
-import { TOTAL } from '../../consts.ts';
-import { seedToDate } from '../../day-dates.ts';
-import { requireElement } from '../../dom.ts';
-import { formatGameTime } from '../../game-clock.ts';
-import type { GameController } from '../../game-controller.ts';
-import { createIconButton } from '../../icon-button.ts';
+import { TOTAL } from '../../core/consts.ts';
+import { seedToDate } from '../../core/day-dates.ts';
+import { formatGameTime } from '../../core/game-clock.ts';
+import type { GameController } from '../../game/game-controller.ts';
 import type { GameState, GameStore } from '../../state/store.ts';
 import { createBoard } from '../components/board.ts';
 import { createDaysSidebar } from '../components/days-sidebar.ts';
+import { createIconButton } from '../components/icon-button.ts';
+import { requireElement } from '../dom.ts';
 
 const fullFmt = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', year: 'numeric' });
 
