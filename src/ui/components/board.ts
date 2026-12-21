@@ -1,12 +1,17 @@
 import { SIZE, TOTAL } from '../../core/consts.ts';
 import { cellPosition, formatCellValue } from '../../core/game-rules.ts';
+import type { I18n } from '../../i18n/index.ts';
 import type { GameState } from '../../state/store.ts';
 
 function isBoardCell(target: EventTarget | null): target is HTMLInputElement {
   return target instanceof HTMLInputElement && target.classList.contains('cell');
 }
 
-export function createBoard(element: HTMLElement, enterCell: (index: number, value: number) => number | undefined) {
+export function createBoard(
+  element: HTMLElement,
+  enterCell: (index: number, value: number) => number | undefined,
+  { t }: I18n,
+) {
   let inputs: HTMLInputElement[] = [];
   element.style.setProperty('--n', String(SIZE));
 
@@ -20,7 +25,7 @@ export function createBoard(element: HTMLElement, enterCell: (index: number, val
       input.maxLength = 2;
       input.dataset.index = String(index);
       const { row, col } = cellPosition(index);
-      input.setAttribute('aria-label', `Ряд ${row}, колонка ${col}`);
+      input.setAttribute('aria-label', t('game.cell', { row, col }));
       return input;
     });
     element.replaceChildren(...inputs);

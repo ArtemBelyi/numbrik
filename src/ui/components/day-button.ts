@@ -1,4 +1,5 @@
 import type { DayMeta, DayStatus } from '../../core/types.ts';
+import type { I18n } from '../../i18n/index.ts';
 
 interface DayButtonOptions {
   seed: number;
@@ -6,13 +7,9 @@ interface DayButtonOptions {
   onClick: () => void;
 }
 
-const statusLabels = {
-  new: { title: 'Не начато', badge: '' },
-  started: { title: 'Начато', badge: '●' },
-  won: { title: 'Решено', badge: '✓' },
-} satisfies Record<DayStatus, { title: string; badge: string }>;
+const statusBadges = { new: '', started: '●', won: '✓' } satisfies Record<DayStatus, string>;
 
-export function createDayButton({ seed, label, onClick }: DayButtonOptions) {
+export function createDayButton({ seed, label, onClick }: DayButtonOptions, { t, difficultyName }: I18n) {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = 'day';
@@ -41,12 +38,11 @@ export function createDayButton({ seed, label, onClick }: DayButtonOptions) {
     else element.removeAttribute('aria-current');
 
     sub.hidden = info === null;
-    sub.textContent = info ? `${info.title} · ${info.open}` : '';
+    sub.textContent = info ? t('days.meta', { level: difficultyName(info.difficulty), open: info.open }) : '';
     element.classList.toggle('day--won', status === 'won');
-    const labels = statusLabels[status];
-    element.title = status === 'new' && !info ? 'Ещё не открыто' : labels.title;
+    element.title = t(status === 'new' && !info ? 'days.unopened' : `days.${status}`);
     badge.dataset.status = status;
-    badge.textContent = labels.badge;
+    badge.textContent = statusBadges[status];
   }
 
   return {

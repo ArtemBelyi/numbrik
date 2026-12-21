@@ -3,16 +3,20 @@ import { recentSeeds, seedToDate } from '../core/day-dates.ts';
 import { GameClock } from '../core/game-clock.ts';
 import { cellPosition, checkBoard, hasSavedProgress, isCellValue, progressStatus } from '../core/game-rules.ts';
 import type { DayMeta, GeneratedPuzzle, GameProgress, StatusKind } from '../core/types.ts';
+import type { I18n } from '../i18n/index.ts';
 import type { GameStore, Party } from '../state/store.ts';
 import type { createDayStorage } from '../storage/day-storage.ts';
-import { requestPuzzle } from './generator-client.ts';
+import { PuzzleRequestError, requestPuzzle } from './generator-client.ts';
 
 const SAVE_DELAY_MS = 250;
-const RANGE_MESSAGE = `Введите число от 1 до ${TOTAL}.`;
-const fullFmt = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', year: 'numeric' });
 
-export function createGameController(store: GameStore, storage: ReturnType<typeof createDayStorage>) {
+export function createGameController(
+  store: GameStore,
+  storage: ReturnType<typeof createDayStorage>,
+  { t, fullDate, difficultyName }: I18n,
+) {
   const clock = new GameClock();
+  const rangeMessage = t('status.range', { total: TOTAL });
   let clockTick: ReturnType<typeof setInterval> | undefined;
   let progressTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -64,13 +68,14 @@ export function createGameController(store: GameStore, storage: ReturnType<typeo
     };
     store.update({ party, phase, elapsedMs });
 
-    const date = fullFmt.format(seedToDate(puzzle.seed));
+    const date = fullDate(seedToDate(puzzle.seed));
+    const level = difficultyName(puzzle.difficulty);
     if (phase === 'won') {
-      setStatus(`${date}: уровень «${puzzle.title}» решён 🎉`, 'success');
+      setStatus(t('status.wonDay', { date, level }), 'success');
     } else if (progress) {
-      setStatus(`${date}: продолжаем с сохранённого прогресса.`, 'info');
+      setStatus(t('status.resumedDay', { date }), 'info');
     } else {
-      setStatus(`${date}: уровень «${puzzle.title}», открыто ${puzzle.open} клеток. Удачи!`, 'info');
+      setStatus(t('status.newDay', { date, level, open: puzzle.open }), 'info');
     }
   }
 
@@ -86,13 +91,14 @@ export function createGameController(store: GameStore, storage: ReturnType<typeo
     }
 
     store.update({ busy: true });
-    setStatus('Генерируем поле дня…', 'info');
+    setStatus(t('status.generating'), 'info');
     try {
       const puzzle = await requestPuzzle(seed);
       storage.save(puzzle, null);
       applyDay(puzzle, null);
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Не удалось открыть день.', 'error');
+      console.error('Could not open daily puzzle', seed, err);
+      setStatus(err instanceof PuzzleRequestError ? t(`generator.${err.reason}`) : t('error.openDay'), 'error');
     } finally {
       store.update({ busy: false });
       refreshCalendar();
@@ -148,7 +154,7 @@ export function createGameController(store: GameStore, storage: ReturnType<typeo
       elapsedMs: 0,
     });
     saveProgress();
-    setStatus('Поле сброшено к начальному состоянию.', 'info');
+    setStatus(t('status.reset'), 'info');
     return true;
   }
 
@@ -163,7 +169,7 @@ export function createGameController(store: GameStore, storage: ReturnType<typeo
     }
     const index = candidates[Math.floor(Math.random() * candidates.length)];
     if (index === undefined) {
-      setStatus('Все клетки заполнены верно — нажмите «Принять».', 'info');
+      setStatus(t('status.allCorrect'), 'info');
       return;
     }
     const value = party.solution[index]!;
@@ -174,7 +180,7 @@ export function createGameController(store: GameStore, storage: ReturnType<typeo
     store.update({ party: { ...party, cells, hinted: new Set([...party.hinted, index]), mistakes } });
     saveProgress();
     const { row, col } = cellPosition(index);
-    setStatus(`Подсказка: число ${value} стоит в ряду ${row}, колонке ${col}.`, 'info');
+    setStatus(t('status.hint', { value, row, col }), 'info');
     return index;
   }
 
@@ -187,14 +193,14 @@ export function createGameController(store: GameStore, storage: ReturnType<typeo
       stopClock();
       store.update({ party: { ...party, mistakes: new Set() }, phase: 'won', elapsedMs: clock.elapsedMs });
       saveProgress();
-      setStatus(`Верно! Игра дня решена 🎉 Уровень «${party.puzzle.title}»`, 'success');
+      setStatus(t('status.won', { level: difficultyName(party.puzzle.difficulty) }), 'success');
       // TODO (phase 4): animate the solved path.
     } else {
       store.update({ party: { ...party, mistakes: new Set(mistakes) } });
       if (wrong > 0) {
-        setStatus(`Ошибок: ${wrong} — клетки подсвечены красным. Пустых клеток: ${empty}.`, 'error');
+        setStatus(t('status.mistakes', { wrong, empty }), 'error');
       } else {
-        setStatus(`Ошибок нет, но осталось заполнить клеток: ${empty}.`, 'info');
+        setStatus(t('status.empty', { empty }), 'info');
       }
     }
   }
@@ -204,10 +210,10 @@ export function createGameController(store: GameStore, storage: ReturnType<typeo
     if (!party || busy || phase !== 'playing' || party.initial[index] !== 0 || party.hinted.has(index)) return;
     const previous = party.cells[index] ?? 0;
     if (!isCellValue(value)) {
-      setStatus(RANGE_MESSAGE, 'error');
+      setStatus(rangeMessage, 'error');
       return previous;
     }
-    if (status.message === RANGE_MESSAGE) setStatus('', 'info');
+    if (status.message === rangeMessage) setStatus('', 'info');
     if (value !== previous) {
       const cells = [...party.cells];
       cells[index] = value;

@@ -2,14 +2,24 @@ import GeneratorWorker from './generator.worker.ts?worker';
 import type { GeneratedPuzzle, WorkerRequest, WorkerResponse } from '../core/types.ts';
 
 const GENERATION_TIMEOUT_MS = 10_000;
-const WORKER_UNAVAILABLE = 'Генератор недоступен. Попробуйте открыть день ещё раз.';
+type ErrorReason = 'unavailable' | 'failed' | 'timeout';
+
+export class PuzzleRequestError extends Error {
+  readonly reason: ErrorReason;
+
+  constructor(reason: ErrorReason, cause?: unknown) {
+    super(reason, { cause });
+    this.reason = reason;
+  }
+}
+
 let worker: Worker | null = null;
 
 export async function requestPuzzle(seed: number): Promise<GeneratedPuzzle> {
   try {
     worker ??= new GeneratorWorker();
-  } catch {
-    throw new Error(WORKER_UNAVAILABLE);
+  } catch (error) {
+    throw new PuzzleRequestError('unavailable', error);
   }
 
   const activeWorker = worker;
@@ -21,11 +31,11 @@ export async function requestPuzzle(seed: number): Promise<GeneratedPuzzle> {
       activeWorker.removeEventListener('messageerror', onError);
     }
 
-    function abort(message: string): void {
+    function abort(reason: ErrorReason): void {
       cleanup();
       activeWorker.terminate();
       worker = null;
-      reject(new Error(message));
+      reject(new PuzzleRequestError(reason));
     }
 
     function onMessage({ data }: MessageEvent<WorkerResponse>): void {
@@ -34,17 +44,16 @@ export async function requestPuzzle(seed: number): Promise<GeneratedPuzzle> {
       if (data.ok) {
         resolve(data.puzzle);
       } else {
-        console.error('Ошибка генерации', seed, data.error);
-        reject(new Error('Не удалось создать головоломку на этот день.'));
+        reject(new PuzzleRequestError('failed', data.error));
       }
     }
 
     function onError(): void {
-      abort(WORKER_UNAVAILABLE);
+      abort('unavailable');
     }
 
     const timer = window.setTimeout(
-      () => abort('Генерация заняла слишком много времени. Попробуйте открыть день ещё раз.'),
+      () => abort('timeout'),
       GENERATION_TIMEOUT_MS,
     );
     activeWorker.addEventListener('message', onMessage);

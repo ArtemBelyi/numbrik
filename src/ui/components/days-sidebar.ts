@@ -2,20 +2,19 @@ import arrowUpIcon from '../../assets/svg/arrowUp.svg';
 import arrowDownIcon from '../../assets/svg/arrowDown.svg';
 import { seedToDate } from '../../core/day-dates.ts';
 import type { GameController } from '../../game/game-controller.ts';
+import type { I18n } from '../../i18n/index.ts';
 import type { GameState } from '../../state/store.ts';
 import { createDayButton } from './day-button.ts';
 import { createIconButton } from './icon-button.ts';
 
-const dayFmt = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' });
-const weekdayFmt = new Intl.DateTimeFormat('ru', { weekday: 'short' });
-
-export function createDaysSidebar(days: HTMLElement, game: Pick<GameController, 'openDay' | 'dayMeta'>) {
+export function createDaysSidebar(days: HTMLElement, game: Pick<GameController, 'openDay' | 'dayMeta'>, i18n: I18n) {
+  const { t, archiveDate } = i18n;
   const buttons = new Map<number, ReturnType<typeof createDayButton>>();
   const back = createIconButton({
-    icon: arrowUpIcon, label: 'Более недавние дни', iconOnly: true, onClick: () => scroll(-1),
+    icon: arrowUpIcon, label: t('days.newer'), iconOnly: true, onClick: () => scroll(-1),
   }).element;
   const forward = createIconButton({
-    icon: arrowDownIcon, label: 'Более ранние дни', iconOnly: true, onClick: () => scroll(1),
+    icon: arrowDownIcon, label: t('days.older'), iconOnly: true, onClick: () => scroll(1),
   }).element;
   for (const button of [back, forward]) {
     button.classList.add('sidebar__scroll');
@@ -54,9 +53,8 @@ export function createDaysSidebar(days: HTMLElement, game: Pick<GameController, 
     days.scrollTop = 0;
     buttons.clear();
     for (const seed of seeds) {
-      const date = seedToDate(seed);
-      const label = seed === seeds[0] ? 'Сегодня' : `${dayFmt.format(date)}, ${weekdayFmt.format(date)}`;
-      const button = createDayButton({ seed, label, onClick: () => void game.openDay(seed) });
+      const label = seed === seeds[0] ? t('days.today') : archiveDate(seedToDate(seed));
+      const button = createDayButton({ seed, label, onClick: () => void game.openDay(seed) }, i18n);
       days.appendChild(button.element);
       buttons.set(seed, button);
     }

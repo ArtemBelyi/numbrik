@@ -35,17 +35,12 @@ export interface DayRecord {
     progress: GameProgress | null;
 }
 
-export interface LevelInfo {
-    title: string;
-    open: number;
-}
-
 export type DayStatus = 'won' | 'started' | 'new';
 
 export type StatusKind = 'info' | 'error' | 'success';
 
 export interface DayMeta {
-    info: LevelInfo | null;
+    info: Pick<GeneratedPuzzle, 'difficulty' | 'open'> | null;
     status: DayStatus;
 }
 
